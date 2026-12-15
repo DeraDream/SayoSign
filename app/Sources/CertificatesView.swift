@@ -72,7 +72,8 @@ struct CertificatesView: View {
     private var title: some View {
         PageTitle(eyebrow: L("Security"),
                   title: L("Certificates"),
-                  subtitle: L("Your signing identities, at a glance."))
+                  subtitle: L("Your signing identities, at a glance."),
+                  count: state.certificates.count)
             .padding(.top, 2)
     }
 

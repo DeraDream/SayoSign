@@ -18,11 +18,11 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "1.4.1",
-          "buildVersion": "7",
+          "version": "1.4.2",
+          "buildVersion": "8",
           "date": "2026-12-15",
-          "downloadURL": "https://github.com/DeraDream/SayoSign/releases/download/v1.4.1/SayoSign.ipa",
-          "size": 6493259,
+          "downloadURL": "https://github.com/DeraDream/SayoSign/releases/download/v1.4.2/SayoSign.ipa",
+          "size": 6450344,
           "minOSVersion": "15.0"
         }
       ],
@@ -32,10 +32,10 @@
           "NSLocalNetworkUsageDescription": "SayoSign runs a tiny server on this iPhone to install signed apps and to pair with this iPhone in Developer Mode."
         }
       },
-      "version": "1.4.1",
+      "version": "1.4.2",
       "versionDate": "2026-12-15",
-      "downloadURL": "https://github.com/DeraDream/SayoSign/releases/download/v1.4.1/SayoSign.ipa",
-      "size": 6493259
+      "downloadURL": "https://github.com/DeraDream/SayoSign/releases/download/v1.4.2/SayoSign.ipa",
+      "size": 6450344
     }
   ],
   "news": []

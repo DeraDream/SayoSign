@@ -10,8 +10,6 @@ struct LibraryView: View {
     @State private var setup = false
     @State private var search = ""
     @State private var showUpdates = false
-    @State private var now = Date()
-    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var updates = UpdateStore.shared
 
     var filteredLibrary: [LibraryApp] {
@@ -26,7 +24,6 @@ struct LibraryView: View {
         }
     }
 
-
     var body: some View {
         NavigationView {
             ZStack {
@@ -34,15 +31,9 @@ struct LibraryView: View {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 18) {
                         topBar
-                        heroTitle
                         certificateHero
                         if updates.hasUpdate, let latest = updates.latestVersion {
                             updateBanner(latest)
-                        }
-                        quickActions
-                        overview
-                        if !state.signed.isEmpty {
-                            recentActivity
                         }
                         librarySection
                     }
@@ -68,13 +59,6 @@ struct LibraryView: View {
             }
         }
         .navigationViewStyle(.stack)
-        .onAppear { now = Date() }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active { now = Date() }
-        }
-        .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { date in
-            now = date
-        }
     }
 
     // MARK: - Header
@@ -96,26 +80,8 @@ struct LibraryView: View {
                     )
             }
             .accessibilityLabel(L("Add"))
+            .accessibilityIdentifier("library.add")
         ))
-    }
-
-    private var heroTitle: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(L("Signing studio").uppercased())
-                .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                .tracking(1.6)
-                .foregroundColor(Theme.coral)
-            Text(L(Greeting.key(for: now)))
-                .font(SayoType.hero)
-                .foregroundColor(Theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(L("Everything you need to sign, in one place."))
-                .font(SayoType.subheadline)
-                .foregroundColor(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 2)
     }
 
     // MARK: - Certificate hero
@@ -127,7 +93,7 @@ struct LibraryView: View {
             let showTeam = !team.trimmingCharacters(in: .whitespaces).isEmpty
                 && team.caseInsensitiveCompare(c.nickname) != .orderedSame
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L("Active certificate").uppercased())
@@ -162,7 +128,7 @@ struct LibraryView: View {
 
                     Spacer(minLength: 8)
 
-                    VStack(alignment: .trailing, spacing: 8) {
+                    VStack(alignment: .trailing, spacing: 4) {
                         Button {
                             Haptics.selection()
                             state.tab = 1
@@ -180,7 +146,7 @@ struct LibraryView: View {
 
                         VStack(alignment: .trailing, spacing: 0) {
                             Text("\(c.daysLeft)")
-                                .font(.system(size: 30, weight: .bold, design: .rounded))
+                                .font(.system(size: 26, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundColor(.white)
                             Text(L("days"))
@@ -222,7 +188,8 @@ struct LibraryView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .background(certificateBackground)
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
@@ -243,33 +210,32 @@ struct LibraryView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAction(named: L("Manage")) { state.tab = 1 }
         } else {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 13) {
-                    IconBadge(symbol: "key.fill", tint: Theme.coral, size: 46)
+            Button {
+                Haptics.light()
+                state.tab = 1
+            } label: {
+                HStack(spacing: 12) {
+                    IconBadge(symbol: "key.fill", tint: Theme.coral, size: 40)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L("Add a certificate"))
-                            .font(.system(.title3, design: .rounded).weight(.bold))
+                            .font(SayoType.bodyStrong)
                             .foregroundColor(Theme.textPrimary)
                         Text(L("Import a .p12 with its profile, or sign in with a free Apple ID."))
                             .font(SayoType.caption)
                             .foregroundColor(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward")
+                        .font(SayoType.captionStrong)
+                        .foregroundColor(Theme.textTertiary)
                 }
-                Button {
-                    Haptics.light()
-                    state.tab = 1
-                } label: {
-                    HStack(spacing: 7) {
-                        Text(L("Add certificate"))
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 11, weight: .bold))
-                            .flipsForRightToLeftLayoutDirection(true)
-                    }
-                }
-                .buttonStyle(SmallButtonStyle())
+                .contentShape(Rectangle())
             }
-            .padding(18)
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel(L("Add certificate"))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
@@ -330,128 +296,37 @@ struct LibraryView: View {
         .accessibilityIdentifier("library.update")
     }
 
-    // MARK: - Quick actions
-
-    private var quickActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: L("Quick actions"))
-            HStack(alignment: .top, spacing: 10) {
-                VStack(spacing: 10) {
-                    QuickActionTile(title: L("Import IPA"), subtitle: L("From Files"), symbol: "tray.and.arrow.down.fill", tint: Theme.coral) {
-                        beginImport()
-                    }
-                    QuickActionTile(title: L("Certificates"), subtitle: L("Manage certificates"), symbol: "checkmark.seal.fill", tint: Theme.success) {
-                        state.tab = 1
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                VStack(spacing: 10) {
-                    QuickActionTile(title: L("From URL"), subtitle: L("Download from URL"), symbol: "link", tint: Theme.lilac) {
-                        urlPrompt = true
-                    }
-                    QuickActionTile(title: L("Browse sources"), subtitle: L("Discover apps"), symbol: "globe", tint: Theme.info) {
-                        state.tab = 2
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
-    }
-
-    // MARK: - Overview
-
-    private var overview: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: L("Overview"), accessory: L("On this iPhone"))
-            HStack(spacing: 8) {
-                MetricTile(value: "\(state.library.count)", label: L("Imported"), tint: Theme.coral)
-                MetricTile(value: "\(state.signed.count)", label: L("Signed"), tint: Theme.success)
-                MetricTile(value: "\(state.certificates.count)", label: L("Certificates"), tint: Theme.lilac)
-            }
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .fill(Theme.surface)
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
-        )
-    }
-
-    // MARK: - Recent activity
-
-    private var recentActivity: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: L("Recent activity"), accessory: L("Signed apps"))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(state.signed.prefix(6)) { app in
-                        Button {
-                            Haptics.selection()
-                            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { segment = 1 }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                AppIconView(image: signedIcon(app), size: 42)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(app.name)
-                                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                        .foregroundColor(Theme.textPrimary)
-                                        .lineLimit(1)
-                                    Text(app.signedAt.sayoRelative)
-                                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                                        .foregroundColor(Theme.textTertiary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            .frame(width: 132, alignment: .leading)
-                            .padding(11)
-                            .background(
-                                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                                    .fill(Theme.surface)
-                                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.border, lineWidth: 0.6))
-                            )
-                        }
-                        .buttonStyle(PressableStyle())
-                    }
-                }
-                .padding(.horizontal, 1)
-            }
-        }
-    }
-
     // MARK: - Library
 
     private var librarySection: some View {
-        VStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(L("Library"))
-                    .font(SayoType.display)
-                    .foregroundColor(Theme.textPrimary)
-                Spacer()
-                Text(segment == 0 ? "\(filteredLibrary.count)" : "\(filteredSigned.count)")
-                    .font(SayoType.numberSmall)
-                    .foregroundColor(Theme.textTertiary)
-            }
-            SearchField(text: $search, placeholder: L("Search apps"))
+        let imported = filteredLibrary
+        let signed = filteredSigned
+        return VStack(spacing: 12) {
+            Text(L("Library"))
+                .font(SayoType.display)
+                .foregroundColor(Theme.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             SayoSegmentedControl(selection: $segment, items: [
-                (L("Imported"), state.library.count),
-                (L("Signed apps"), state.signed.count)
+                (L("Imported"), imported.count),
+                (L("Signed apps"), signed.count)
             ])
+            SearchField(text: $search, placeholder: L("Search apps"))
 
             ForEach(state.downloads) { d in
                 DownloadCard(task: d)
             }
 
             if segment == 0 {
-                if filteredLibrary.isEmpty && state.downloads.isEmpty {
+                if imported.isEmpty && state.downloads.isEmpty {
                     EmptyLibraryView(searching: !search.isEmpty) {
                         beginImport()
                     } secondary: {
                         state.tab = 2
                     }
-                } else if filteredLibrary.isEmpty {
+                } else if imported.isEmpty {
                     EmptyState(title: L("Nothing found"), subtitle: L("Try another search."), symbol: "magnifyingglass")
                 }
-                ForEach(filteredLibrary) { app in
+                ForEach(imported) { app in
                     LibraryRow(app: app)
                         .contextMenu {
                             Button { state.pendingSign = app } label: { Label(L("Sign"), systemImage: "signature") }
@@ -462,7 +337,7 @@ struct LibraryView: View {
                         }
                 }
             } else {
-                if filteredSigned.isEmpty {
+                if signed.isEmpty {
                     if search.isEmpty {
                         EmptySignedView(hasLibrary: !state.library.isEmpty) {
                             if let first = state.library.first { state.pendingSign = first } else { beginImport() }
@@ -471,7 +346,7 @@ struct LibraryView: View {
                         EmptyState(title: L("Nothing found"), subtitle: L("Try another search."), symbol: "magnifyingglass")
                     }
                 }
-                ForEach(filteredSigned) { app in
+                ForEach(signed) { app in
                     SignedRow(app: app, share: $share, setup: $setup)
                         .contextMenu {
                             Button { share = state.ipaURL(app) } label: { Label(L("Share IPA"), systemImage: "square.and.arrow.up") }
@@ -484,12 +359,6 @@ struct LibraryView: View {
     }
 
     // MARK: - Helpers
-
-    func signedIcon(_ app: SignedApp) -> UIImage? {
-        app.libraryID
-            .flatMap { id in state.library.first { $0.id == id } }
-            .flatMap { state.icon(for: $0) }
-    }
 
     /// Uses the same UIDocumentPicker bridge as certificate/tweak import. It copies the
     /// selected file into the app sandbox before calling the existing IPA pipeline, which

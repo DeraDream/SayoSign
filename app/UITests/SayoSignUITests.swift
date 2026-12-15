@@ -275,7 +275,7 @@ final class SayoSignFeatureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab.\(index)"].isSelected, "Tab \(index) should be selected")
         switch index {
         case 0:
-            XCTAssertTrue(app.staticTexts["Import IPA"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["library.add"].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["settings.language"].exists,
                            "Hidden settings content must stay out of the accessibility tree")
         case 1:
@@ -429,13 +429,30 @@ final class SayoSignFeatureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab.3"].waitForExistence(timeout: 5))
     }
 
+    func testLibrarySearchCounts() throws {
+        let imported = app.buttons["Imported"]
+        let signed = app.buttons["Signed apps"]
+        XCTAssertTrue(imported.waitForExistence(timeout: 5))
+        let original = [imported, signed].map { $0.value as? String }
+        let field = app.textFields["Search apps"]
+        field.tap()
+        field.typeText("no-match-" + String(UUID().uuidString.prefix(8)))
+        XCTAssertEqual(imported.value as? String, "0")
+        XCTAssertEqual(signed.value as? String, "0")
+        signed.tap()
+        XCTAssertTrue(signed.isSelected)
+        app.buttons["Clear"].firstMatch.tap()
+        XCTAssertEqual([imported, signed].map { $0.value as? String }, original)
+    }
+
     func testIPAPickerPresentsAndCancels() throws {
         tapTab(0, "import-library")
-        let tile = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "Import IPA")
-        ).firstMatch
-        XCTAssertTrue(tile.waitForExistence(timeout: 5), "The Import IPA quick action should exist")
-        tile.tap()
+        let add = app.buttons["library.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let files = app.buttons["Import from Files"].firstMatch
+        XCTAssertTrue(files.waitForExistence(timeout: 3))
+        files.tap()
         sleep(2)
         shot("import-picker")
 

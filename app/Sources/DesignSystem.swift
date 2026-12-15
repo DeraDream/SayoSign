@@ -34,6 +34,7 @@ struct PageTitle: View {
     let eyebrow: String?
     let title: String
     let subtitle: String?
+    var count: Int? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if let eyebrow = eyebrow, !eyebrow.isEmpty {
@@ -42,10 +43,13 @@ struct PageTitle: View {
                     .tracking(1.5)
                     .foregroundColor(Theme.coral)
             }
-            Text(title)
-                .font(SayoType.hero)
-                .foregroundColor(Theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 9) {
+                Text(title)
+                    .font(SayoType.hero)
+                    .foregroundColor(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let count { CountBadge(count: count, tint: Theme.lilac) }
+            }
             if let subtitle = subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(SayoType.subheadline)
@@ -215,6 +219,8 @@ struct SayoSegmentedControl: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+                .accessibilityValue(item.count.map { String($0) } ?? "")
                 .accessibilityAddTraits(selection == index ? .isSelected : [])
             }
         }
@@ -227,63 +233,6 @@ struct SayoSegmentedControl: View {
                         .stroke(Theme.border.opacity(0.8), lineWidth: 0.7)
                 )
         )
-    }
-}
-
-// MARK: - Quick actions
-
-struct QuickActionTile: View {
-    let title: String
-    let subtitle: String?
-    let symbol: String
-    var tint: Color = Theme.coral
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            Haptics.light()
-            action()
-        } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top) {
-                    IconBadge(symbol: symbol, tint: tint, size: 42)
-                    Spacer(minLength: 4)
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(Theme.textTertiary.opacity(0.55))
-                        .flipsForRightToLeftLayoutDirection(true)
-                        .padding(7)
-                        .background(Circle().fill(Theme.surfaceInset.opacity(0.55)))
-                        .accessibilityHidden(true)
-                }
-                Spacer(minLength: 2)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                        .foregroundColor(Theme.textPrimary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    if let subtitle = subtitle {
-                        Text(subtitle)
-                            .font(SayoType.micro)
-                            .foregroundColor(Theme.textTertiary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
-            .padding(13)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                    .fill(Theme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                            .stroke(Theme.border, lineWidth: 0.7)
-                    )
-            )
-        }
-        .buttonStyle(PressableStyle())
     }
 }
 
@@ -335,36 +284,6 @@ struct LabeledValue: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.78)
         }
-    }
-}
-
-struct MetricTile: View {
-    let value: String
-    let label: String
-    var tint: Color = Theme.coral
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value)
-                .font(.system(.title2, design: .rounded).weight(.bold))
-                .foregroundColor(tint)
-                .monospacedDigit()
-            Text(label)
-                .font(SayoType.micro)
-                .foregroundColor(Theme.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                .fill(tint.opacity(0.07))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                        .stroke(tint.opacity(0.09), lineWidth: 0.6)
-                )
-        )
     }
 }
 
