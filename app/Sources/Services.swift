@@ -130,7 +130,7 @@ final class Downloader: NSObject, URLSessionDownloadDelegate {
 
 enum RepoParser {
     static func fetch(_ url: URL, id: UUID) async throws -> RepoSource {
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         req.timeoutInterval = 30
         req.setValue("SayoSign/1.0", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await URLSession.shared.data(for: req)
@@ -178,7 +178,8 @@ enum RepoParser {
             let latest = versions.first ?? [:]
             var download = str(latest, ["downloadURL", "down"])
             if download.isEmpty { download = str(a, ["downloadURL", "down", "download", "url", "link"]) }
-            if download.isEmpty { continue }
+            guard let resolved = SourceRelease.webURL(download, base: url) else { continue }
+            download = resolved
             var version = str(latest, ["version"])
             if version.isEmpty { version = str(a, ["version", "Version"]) }
             var date = str(latest, ["date"])
@@ -187,14 +188,22 @@ enum RepoParser {
             if desc.isEmpty { desc = str(latest, ["localizedDescription"]) }
             var size = int(latest, ["size"])
             if size == 0 { size = int(a, ["size"]) }
-            let shots = (a["screenshotURLs"] as? [String]) ?? ((a["screenshots"] as? [Any])?.compactMap { ($0 as? String) ?? (($0 as? [String: Any])?["imageURL"] as? String) } ?? [])
+            let shots = SourceRelease.images(a, base: url)
+            let releases = versions.enumerated().compactMap { index, fields -> SourceRelease? in
+                var entry = fields
+                if index == 0 {
+                    entry["downloadURL"] = download
+                    entry["version"] = version
+                }
+                return SourceRelease.entry(entry, base: url)
+            }
             apps.append(RepoApp(sourceID: id, name: str(a, ["name", "Name"]),
                                 bundleID: str(a, ["bundleIdentifier", "bundleID", "bundleId"]),
                                 developer: str(a, ["developerName", "dev", "developer"]),
                                 subtitle: str(a, ["subtitle"]), description: desc,
                                 iconURL: str(a, ["iconURL", "icon", "iconUrl"]),
                                 version: version, date: date, downloadURL: download, size: size,
-                                tint: a["tintColor"] as? String, screenshots: shots))
+                                tint: a["tintColor"] as? String, screenshots: shots, releases: releases.isEmpty ? nil : releases))
         }
         return RepoSource(id: id, url: url.absoluteString, name: name, iconURL: str(root, ["iconURL", "icon"]),
                           lastRefresh: Date(), apps: apps)

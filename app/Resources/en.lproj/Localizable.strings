@@ -499,3 +499,9 @@
 "The IPA bundle ID does not match the source." = "The IPA bundle ID does not match the source.";
 "The IPA version does not match the source." = "The IPA version does not match the source.";
 "Replacement was not confirmed. The original app was kept." = "Replacement was not confirmed. The original app was kept.";
+
+"Version history" = "Version history";
+"Show more" = "Show more";
+"Show less" = "Show less";
+"Load more" = "Load more";
+"Latest" = "Latest";

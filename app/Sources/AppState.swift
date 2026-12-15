@@ -55,6 +55,19 @@ final class AppState: ObservableObject {
     @Published var settings = AppSettings() { didSet { if settings != oldValue { save() } } }
     @Published var downloads: [DownloadTask] = []
     @Published private(set) var failedDownloads = Set<String>()
+    struct VersionReview: Identifiable {
+        let id: UUID
+        let app: LibraryApp
+        let sourceVersion: String
+        let localVersion: String?
+        fileprivate let decision: CheckedContinuation<Bool, Never>
+    }
+    @Published private(set) var versionReviews: [VersionReview] = []
+
+    func resolveVersionReview(_ id: UUID, accept: Bool) {
+        guard let i = versionReviews.firstIndex(where: { $0.id == id }) else { return }
+        versionReviews.remove(at: i).decision.resume(returning: accept)
+    }
     @Published var toast: String?
     @Published var busy: String?
     @Published var pendingSign: LibraryApp?
@@ -188,17 +201,31 @@ final class AppState: ObservableObject {
             }.value
 
             app.repoID = repo?.sourceID
+            if let repo, !repo.version.isEmpty { app.repoVersion = repo.version }
             let existing = localApp(app.bundleID)
             if let repo {
                 guard repo.bundleID.isEmpty || repo.bundleID.caseInsensitiveCompare(app.bundleID) == .orderedSame else {
                     throw SayoError(L("The IPA bundle ID does not match the source."))
                 }
-                guard repo.version.isEmpty || SourceAction.resolve(local: repo.version, remote: app.version) == .redownload else {
-                    throw SayoError(L("The IPA version does not match the source."))
+                if existing != nil && repo.bundleID.isEmpty {
+                    throw SayoError(L("Replacement was not confirmed. The original app was kept."))
                 }
-                if let existing {
-                    let actual = SourceAction.resolve(local: existing.version, remote: app.version)
-                    guard !repo.bundleID.isEmpty, !actual.requiresConfirmation || confirmedID == existing.id else {
+                let mismatch = !repo.version.isEmpty && SourceAction.resolve(local: repo.version, remote: app.version) != .redownload
+                let unexpectedDowngrade = existing.map {
+                    confirmedID != $0.id && SourceAction.resolve(local: $0.version, remote: app.version).requiresConfirmation
+                } ?? false
+                if mismatch || unexpectedDowngrade {
+                    let accepted = await withTaskCancellationHandler {
+                        await withCheckedContinuation { decision in
+                            versionReviews.append(VersionReview(id: id, app: app, sourceVersion: repo.version,
+                                                                localVersion: existing?.version, decision: decision))
+                        }
+                    } onCancel: {
+                        Task { @MainActor in self.resolveVersionReview(id, accept: false) }
+                    }
+                    guard accepted, !Task.isCancelled else { throw CancellationError() }
+                    // The library may have changed while the user reviewed the actual IPA.
+                    guard localApp(app.bundleID)?.id == existing?.id else {
                         throw SayoError(L("Replacement was not confirmed. The original app was kept."))
                     }
                 }
@@ -352,7 +379,7 @@ final class AppState: ObservableObject {
             let matching = candidates.filter { $0.sourceID == local.repoID }
             let choices = matching.isEmpty ? candidates : matching
             updates[key] = choices.filter {
-                SourceAction.resolve(local: local.version, remote: $0.version) == .update
+                SourceAction.resolve(local: local.comparisonVersion(for: $0.sourceID), remote: $0.version) == .update
             }.max { UpdateStore.compareVersions($0.version, $1.version) < 0 }
         }
         return updates
@@ -368,7 +395,7 @@ final class AppState: ObservableObject {
         if let repo {
             guard !downloads.contains(where: { $0.matches(repo) }) else { return }
             if let local = localApp(repo.bundleID),
-               SourceAction.resolve(local: local.version, remote: repo.version).requiresConfirmation,
+               SourceAction.resolve(local: local.comparisonVersion(for: repo.sourceID), remote: repo.version).requiresConfirmation,
                confirmedID != local.id { return }
             failedDownloads.remove(repo.id)
         }
@@ -393,6 +420,8 @@ final class AppState: ObservableObject {
             importing.importing = true
             downloads[i] = importing
             try await unpack(file, source: url.host ?? "web", taskID: task.id, repo: repo, confirmedID: confirmedID)
+        } catch is CancellationError {
+            return
         } catch {
             if let repo { failedDownloads.insert(repo.id) }
             show(error.localizedDescription)
@@ -543,19 +572,38 @@ final class AppState: ObservableObject {
         }
     }
 
-    func refreshSources() async {
-        await withTaskGroup(of: RepoSource?.self) { group in
-            for s in sources {
-                group.addTask {
-                    guard let u = URL(string: s.url) else { return nil }
-                    return try? await RepoParser.fetch(u, id: s.id)
-                }
+    private var sourceRequests: [UUID: Task<RepoSource?, Never>] = [:]
+    private var lastSourceAttempts: [UUID: Date] = [:]
+
+    func refreshSources(force: Bool = false, now: Date = Date(),
+                        fetch: @escaping @Sendable (URL, UUID) async throws -> RepoSource = { try await RepoParser.fetch($0, id: $1) }) async {
+        var started: [(UUID, Task<RepoSource?, Never>)] = []
+        var pending: [Task<RepoSource?, Never>] = []
+        for source in sources {
+            if let task = sourceRequests[source.id] {
+                if force { pending.append(task) }
+                continue
             }
-            for await r in group {
-                if let r = r, let i = sources.firstIndex(where: { $0.id == r.id }) { sources[i] = r }
-            }
+            if !force, let last = lastSourceAttempts[source.id] ?? source.lastRefresh,
+               (0..<900).contains(now.timeIntervalSince(last)) { continue }
+            guard let url = URL(string: source.url) else { continue }
+            let id = source.id
+            lastSourceAttempts[id] = now
+            let task = Task { try? await fetch(url, id) }
+            sourceRequests[id] = task
+            started.append((id, task))
         }
-        save()
+        var refreshed: [UUID: RepoSource] = [:]
+        for (id, task) in started {
+            if let result = await task.value { refreshed[id] = result }
+        }
+        for (id, _) in started { sourceRequests[id] = nil }
+        if !refreshed.isEmpty {
+            // Apply to the current collection so deletions during a refresh stay deleted.
+            sources = sources.map { refreshed[$0.id] ?? $0 }
+            save()
+        }
+        for task in pending { _ = await task.value }
     }
 
     func performSign(app: LibraryApp, cert c: StoredCertificate, options: SayoCore.SignOptions, tweaks: [URL],

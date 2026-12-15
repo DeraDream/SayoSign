@@ -118,6 +118,26 @@ struct RootView: View {
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.82), value: state.toast)
         .animation(.easeInOut(duration: 0.25), value: state.busy)
+        .background {
+            if let review = state.versionReviews.first {
+                Color.clear.id(review.id)
+                    .alert(item: .constant(review)) { item in
+                        let local = item.localVersion.map { "\n" + L("Imported") + "  " + $0 } ?? ""
+                        let message = item.app.name + " · " + item.app.bundleID + local
+                            + "\n" + L("Sources") + "  " + item.sourceVersion + "\nIPA  " + item.app.version
+                        let replacing = item.localVersion != nil
+                        let accept = { state.resolveVersionReview(item.id, accept: true) }
+                        let mismatch = !item.sourceVersion.isEmpty && SourceAction.resolve(local: item.sourceVersion, remote: item.app.version) != .redownload
+                        return Alert(title: Text(L(mismatch ? "The IPA version does not match the source." : "Replace the imported IPA?")),
+                                     message: Text(message),
+                                     primaryButton: replacing ? .destructive(Text(L("Replace")), action: accept)
+                                                              : .default(Text(L("Import")), action: accept),
+                                     secondaryButton: .cancel(Text(L("Cancel"))) {
+                                         state.resolveVersionReview(item.id, accept: false)
+                                     })
+                    }
+            }
+        }
         .sheet(isPresented: $certImport.presented) {
             ImportCertificateView(prefillP12: certImport.p12, prefillProfile: certImport.profile)
                 .environmentObject(state)
@@ -125,9 +145,14 @@ struct RootView: View {
         .fullScreenCover(item: $state.pendingSign) { app in
             SignView(app: app).environmentObject(state)
         }
+        .task { await state.refreshSources() }
+        .onChange(of: state.tab) { tab in
+            if tab == 2 { Task { await state.refreshSources() } }
+        }
         .onChange(of: phase) { p in
             if p == .active {
                 Task { await state.scanInbox() }
+                Task { await state.refreshSources() }
                 Task { await UpdateStore.shared.checkIfNeeded() }
             }
         }

@@ -499,3 +499,9 @@
 "The IPA bundle ID does not match the source." = "IPA のバンドル ID がソースと一致しません。";
 "The IPA version does not match the source." = "IPA のバージョンがソースと一致しません。";
 "Replacement was not confirmed. The original app was kept." = "置換が確認されなかったため、元のアプリを保持しました。";
+
+"Version history" = "バージョン履歴";
+"Show more" = "詳細を表示";
+"Show less" = "折りたたむ";
+"Load more" = "さらに読み込む";
+"Latest" = "最新";

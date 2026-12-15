@@ -499,3 +499,9 @@
 "The IPA bundle ID does not match the source." = "IPA paket kimliği kaynakla eşleşmiyor.";
 "The IPA version does not match the source." = "IPA sürümü kaynakla eşleşmiyor.";
 "Replacement was not confirmed. The original app was kept." = "Değişiklik onaylanmadı. Mevcut uygulama korundu.";
+
+"Version history" = "Sürüm geçmişi";
+"Show more" = "Daha fazla göster";
+"Show less" = "Daralt";
+"Load more" = "Daha fazla yükle";
+"Latest" = "En yeni";

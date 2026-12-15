@@ -580,3 +580,9 @@
 "The IPA bundle ID does not match the source." = "IPA 包名与软件源不一致。";
 "The IPA version does not match the source." = "IPA 版本与软件源不一致。";
 "Replacement was not confirmed. The original app was kept." = "未确认覆盖，已保留原应用。";
+
+"Version history" = "版本历史";
+"Show more" = "展开说明";
+"Show less" = "收起";
+"Load more" = "加载更多";
+"Latest" = "最新";

@@ -40,7 +40,7 @@ struct SourcesView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 110)
                 }
-                .refreshable { await state.refreshSources() }
+                .refreshable { await state.refreshSources(force: true) }
             }
             .navigationBarHidden(true)
             .hideSystemTabBar()
@@ -72,7 +72,14 @@ struct SourcesView: View {
 
     private var sourcesStrip: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: L("Your sources"), accessory: "\(state.sources.count)")
+            HStack {
+                SectionLabel(title: L("Your sources"), accessory: "\(state.sources.count)")
+                if #unavailable(iOS 16) {
+                    Button { Task { await state.refreshSources(force: true) } } label: {
+                        Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                    }.accessibilityLabel(L("Refresh"))
+                }
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     Button {
@@ -290,14 +297,15 @@ struct SourceDownloadButton: View {
     @EnvironmentObject private var state: AppState
     let app: RepoApp
     var detail = false
+    var history = false
     @State private var confirmation: LibraryApp?
 
     var body: some View {
         let local = state.localApp(app.bundleID)
-        let action = SourceAction.resolve(local: local?.version, remote: app.version)
+        let action = SourceAction.resolve(local: local?.comparisonVersion(for: app.sourceID), remote: app.version)
         let title = L(state.failedDownloads.contains(app.id) ? "Retry" : action.rawValue)
         Group {
-            if let task = state.downloads.first(where: { $0.matches(app) }) {
+            if let task = state.downloads.first(where: { $0.matches(app) && (!history || $0.url?.absoluteString == app.downloadURL) }) {
                 if detail {
                     VStack(spacing: 8) {
                         Text(task.status + (task.determinate ? " · " + task.percentage : ""))
@@ -330,11 +338,12 @@ struct SourceDownloadButton: View {
                     if detail {
                         Label(title, systemImage: "arrow.down.circle.fill")
                     } else {
-                        Text(title).lineLimit(1).minimumScaleFactor(0.64)
+                        Text(title).lineLimit(1).minimumScaleFactor(0.52)
                     }
                 }
                 .buttonStyle(DownloadButtonStyle(detail: detail))
-                .accessibilityIdentifier("source.action." + app.bundleID)
+                .disabled(state.downloads.contains { $0.matches(app) })
+                .accessibilityIdentifier(history ? "history.action." + app.version : "source.action." + app.bundleID)
             }
         }
         .confirmationDialog(L("Replace the imported IPA?"), isPresented: Binding(
@@ -343,7 +352,7 @@ struct SourceDownloadButton: View {
             Button(L(action.rawValue), role: .destructive) { start(confirmedID: old.id) }
             Button(L("Cancel"), role: .cancel) {}
         } message: { old in
-            Text(old.name + " · " + old.version + " → " + (app.version.isEmpty ? L("Unknown") : app.version))
+            Text(old.name + " · " + old.comparisonVersion(for: app.sourceID) + " → " + (app.version.isEmpty ? L("Unknown") : app.version))
         }
     }
 
@@ -379,12 +388,14 @@ struct RepoAppDetail: View {
                     metadata
                     if !app.screenshots.isEmpty { screenshots }
                     if !app.description.isEmpty { about }
+                    ReleaseHistory(app: app)
                 }
                 .padding(.horizontal, Theme.Space.screen)
                 .padding(.vertical, 16)
-                .padding(.bottom, 40)
+                .padding(.bottom, 110)
             }
         }
+        .navigationBarHidden(false)
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -442,24 +453,7 @@ struct RepoAppDetail: View {
     private var screenshots: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: L("Screenshots"))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 11) {
-                    ForEach(app.screenshots, id: \.self) { s in
-                        AsyncImage(url: URL(string: s)) { p in
-                            if let i = p.image {
-                                i.resizable().scaledToFit()
-                            } else {
-                                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                                    .fill(Theme.surfaceInset)
-                                    .overlay(ProgressView().scaleEffect(0.8))
-                            }
-                        }
-                        .frame(height: 360)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
-                    }
-                }
-            }
+            ScreenshotStrip(images: app.screenshots, height: 360)
         }
     }
 

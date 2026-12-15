@@ -20,6 +20,12 @@ struct LibraryApp: Codable, Identifiable, Hashable {
     var added: Date
     var source: String
     var repoID: UUID? = nil
+    var repoVersion: String? = nil
+
+    func comparisonVersion(for source: UUID) -> String {
+        repoID == source ? repoVersion ?? version : version
+    }
+
     var appFolder: String
     var hasPlugins: Bool
     var encrypted: Bool
@@ -84,6 +90,17 @@ struct RepoApp: Codable, Identifiable, Hashable {
     var size: Int64
     var tint: String?
     var screenshots: [String]
+    var releases: [SourceRelease]? = nil
+
+    func selecting(_ release: SourceRelease) -> RepoApp {
+        var copy = self
+        copy.version = release.version
+        copy.downloadURL = release.downloadURL
+        copy.date = release.date
+        copy.size = release.size
+        copy.releases = nil
+        return copy
+    }
 }
 
 struct AppSettings: Codable, Equatable {
@@ -142,10 +159,19 @@ enum SourceAction: String {
     case get = "Get", update = "Update", redownload = "Download again", downgrade = "Downgrade", unknown = "Replace"
     var requiresConfirmation: Bool { self == .downgrade || self == .unknown }
 
+    @MainActor static func versionKey(_ raw: String) -> String {
+        let value = UpdateStore.normalizedVersion(raw)
+        let components = value.components(separatedBy: ".")
+        guard components.allSatisfy({ Int($0) != nil && $0.allSatisfy(\.isNumber) }) else { return value }
+        var parts = components.compactMap(Int.init)
+        while parts.count > 1 && parts.last == 0 { parts.removeLast() }
+        return parts.map(String.init).joined(separator: ".")
+    }
+
     @MainActor static func resolve(local: String?, remote: String) -> Self {
         guard let local else { return .get }
-        let a = UpdateStore.normalizedVersion(local)
-        let b = UpdateStore.normalizedVersion(remote)
+        let a = versionKey(local)
+        let b = versionKey(remote)
         if !a.isEmpty && a == b { return .redownload }
         // Do not silently overwrite a release with an uncomparable version or a prerelease.
         guard [a, b].allSatisfy({ value in

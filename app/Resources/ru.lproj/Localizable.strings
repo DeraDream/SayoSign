@@ -499,3 +499,9 @@
 "The IPA bundle ID does not match the source." = "Идентификатор IPA не совпадает с данными источника.";
 "The IPA version does not match the source." = "Версия IPA не совпадает с данными источника.";
 "Replacement was not confirmed. The original app was kept." = "Замена не подтверждена. Исходное приложение сохранено.";
+
+"Version history" = "История версий";
+"Show more" = "Подробнее";
+"Show less" = "Свернуть";
+"Load more" = "Загрузить ещё";
+"Latest" = "Последняя";
