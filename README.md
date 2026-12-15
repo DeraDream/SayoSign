@@ -4,13 +4,15 @@
 
 <h1 align="center">SayoSign</h1>
 
+> [DeraDream/SayoSign](https://github.com/DeraDream/SayoSign) is a fork of [Asuka4scape-team/SayoSign](https://github.com/Asuka4scape-team/SayoSign), originally created by **murk**. DeraDream maintains this fork independently. Its releases and app updates come from this repository.
+
 <p align="center">
   <b>A cute and very capable IPA signer that runs right on your iPhone.</b><br>
   Sign with a .p12 or a free Apple ID, inject tweaks with a home-made hooking engine, install offline.
 </p>
 
 <p align="center">
-  <a href="https://github.com/murk-sus/SayoSign/actions"><img src="https://github.com/murk-sus/SayoSign/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/DeraDream/SayoSign/actions"><img src="https://github.com/DeraDream/SayoSign/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <img src="https://img.shields.io/badge/iOS-15%2B-ff7e8a" alt="iOS 15+">
   <img src="https://img.shields.io/badge/license-GPL--3.0-f0566e" alt="GPL-3.0">
   <a href="README_RU.md"><img src="https://img.shields.io/badge/README-на%20русском-ffb3a7" alt="Russian"></a>
@@ -68,11 +70,11 @@ Have a PC? **[SayoSign Desktop](https://github.com/murk-sus/SayoSign-Desktop)** 
 
 ## 🖥 Desktop app
 
-Signing from Linux, Windows or macOS now lives in its own repository: **[SayoSign Desktop](https://github.com/murk-sus/SayoSign-Desktop)** (Sideloadly-style app with Apple ID, tweak injection and an anisette server). It uses this repository's engine as a submodule.
+Signing from Linux, Windows or macOS now lives in its own repository: **[SayoSign Desktop](https://github.com/murk-sus/SayoSign-Desktop)** (Sideloadly-style app with Apple ID, tweak injection and an anisette server). It uses the upstream signing engine as a submodule.
 
 ## 📲 Install
 
-1. Download `SayoSign.ipa` from [Releases](https://github.com/murk-sus/SayoSign/releases) (or the latest CI build in [Actions](https://github.com/murk-sus/SayoSign/actions)).
+1. Download `SayoSign.ipa` from [Releases](https://github.com/DeraDream/SayoSign/releases) (or the latest CI build in [Actions](https://github.com/DeraDream/SayoSign/actions)).
 2. Sign it once with whatever you have: another signer, Sideloadly, AltStore, or the `sayosign` CLI from this repo (see below).
 3. Open SayoSign → **Settings → Local installer setup** and follow the three steps. You only do this once.
 
@@ -100,12 +102,14 @@ core/   C signing engine: Mach-O, CMS, ZIP, deb, zstd, X.509, OCSP, SRP, AES
 hook/   SayoHook, the hooking framework shipped as CydiaSubstrate.framework
 app/    SwiftUI app
 cli/    desktop CLI around the core
-docs/   website and AltStore source (GitHub Pages)
+docs/   website and AltStore source
 ```
 
 ## 🧾 AltStore source
 
-Add `https://murk-sus.github.io/SayoSign/source.json` to AltStore, SideStore, Feather or SayoSign itself.
+Add `https://github.com/DeraDream/SayoSign/releases/latest/download/source.json` to AltStore, SideStore, Feather or SayoSign itself.
+
+The first release of this fork with both `SayoSign.ipa` and `source.json` activates this URL. Each subsequent release built by the tag workflow updates it automatically.
 
 ## 🔍 See also
 

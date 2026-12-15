@@ -543,6 +543,24 @@ struct ToggleRow: View {
     }
 }
 
+struct SigningSheetHeader: View {
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button { dismiss() } label: { Image(systemName: "xmark") }
+                .buttonStyle(RoundIconButtonStyle())
+                .accessibilityLabel(L("Close"))
+            Text(title)
+                .font(.system(.title3, design: .rounded).bold())
+                .foregroundColor(Theme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
 struct SettingsLinkRow: View {
     let title: String
     var subtitle: String? = nil

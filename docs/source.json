@@ -1,88 +1,42 @@
 {
-  "name": "SayoSign",
-  "identifier": "dev.murk.sayosign.source",
-  "subtitle": "On-device IPA signer",
-  "description": "Official source for SayoSign.",
-  "iconURL": "https://murk-sus.github.io/SayoSign/assets/icon.png",
-  "website": "https://murk-sus.github.io/SayoSign/",
+  "name": "SayoSign · DeraDream",
+  "identifier": "io.github.deradream.sayosign.source",
+  "subtitle": "SayoSign for iOS",
+  "description": "DeraDream’s independent fork of SayoSign by murk (Asuka4scape-team/SayoSign).",
+  "iconURL": "https://raw.githubusercontent.com/DeraDream/SayoSign/main/docs/assets/icon.png",
+  "website": "https://github.com/DeraDream/SayoSign",
   "tintColor": "#F0566E",
   "apps": [
     {
       "name": "SayoSign",
       "bundleIdentifier": "dev.murk.sayosign",
-      "developerName": "murk",
-      "subtitle": "Sign, inject, install. On your iPhone.",
-      "localizedDescription": "SayoSign signs IPA files right on your iPhone with your .p12 or Apple ID, injects tweaks with its own SayoHook engine, checks certificate revocation via OCSP and installs apps offline through an on-device HTTPS server.",
-      "iconURL": "https://murk-sus.github.io/SayoSign/assets/icon.png",
+      "developerName": "DeraDream · Original by murk",
+      "subtitle": "On-device IPA signing and installation",
+      "localizedDescription": "Sign and manage IPA files on your iPhone with signing presets, storage management and installation diagnostics.",
+      "iconURL": "https://raw.githubusercontent.com/DeraDream/SayoSign/main/docs/assets/icon.png",
       "tintColor": "#F0566E",
       "category": "utilities",
       "versions": [
         {
-          "version": "1.1.1",
-          "buildVersion": "3",
-          "date": "2026-11-22",
-          "localizedDescription": "Fixed Apple ID sign-in failing with -22406 even with the right password (the SRP proof hashed g without padding). Includes everything from 1.1: anisette v3 with Mac servers, fixed certificate picker, Light / Black themes.",
-          "downloadURL": "https://github.com/murk-sus/SayoSign/releases/download/v1.1.1/SayoSign.ipa",
-          "size": 1342753,
-          "minOSVersion": "15.0"
-        },
-        {
-          "version": "1.1.0",
-          "buildVersion": "2",
-          "date": "2026-11-22",
-          "localizedDescription": "Apple ID sign-in works again: anisette v3 with Mac-based servers (Apple rejects Android anisette since October 2026), clear error messages and server check in Settings. Fixed the certificate picker (files no longer greyed out, iCloud/Telegram files load). New Light / Black / System themes. Scan the QR code from SayoSign Desktop to use your PC as an anisette server.",
-          "downloadURL": "https://github.com/murk-sus/SayoSign/releases/download/v1.1.0/SayoSign.ipa",
-          "size": 1342891,
-          "minOSVersion": "15.0"
-        },
-        {
-          "version": "1.0.0",
-          "date": "2026-11-22",
-          "localizedDescription": "First public release: .p12 and Apple ID signing, tweak injection with SayoHook, OCSP check, offline installs. English, Russian and Simplified Chinese.",
-          "downloadURL": "https://github.com/murk-sus/SayoSign/releases/download/v1.0.0/SayoSign.ipa",
-          "size": 1284894,
+          "version": "1.4.1",
+          "buildVersion": "7",
+          "date": "2026-12-15",
+          "downloadURL": "https://github.com/DeraDream/SayoSign/releases/download/v1.4.1/SayoSign.ipa",
+          "size": 6493259,
           "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {
-          "NSLocalNetworkUsageDescription": "SayoSign runs a tiny server on this iPhone to install signed apps."
+          "NSLocalNetworkUsageDescription": "SayoSign runs a tiny server on this iPhone to install signed apps and to pair with this iPhone in Developer Mode."
         }
       },
-      "version": "1.1.1",
-      "versionDate": "2026-11-22",
-      "downloadURL": "https://github.com/murk-sus/SayoSign/releases/download/v1.1.1/SayoSign.ipa",
-      "size": 1342753
+      "version": "1.4.1",
+      "versionDate": "2026-12-15",
+      "downloadURL": "https://github.com/DeraDream/SayoSign/releases/download/v1.4.1/SayoSign.ipa",
+      "size": 6493259
     }
   ],
-  "news": [
-    {
-      "title": "SayoSign 1.1.1 — Apple ID fixed",
-      "identifier": "release-1.1.1",
-      "caption": "No more -22406 with the right password.",
-      "date": "2026-11-22",
-      "tintColor": "#F0566E",
-      "appID": "dev.murk.sayosign",
-      "notify": true
-    },
-    {
-      "title": "SayoSign 1.1 — Apple ID works again",
-      "identifier": "release-1.1.0",
-      "caption": "Anisette v3 with Mac servers, fixed certificate picker, black theme.",
-      "date": "2026-11-22",
-      "tintColor": "#F0566E",
-      "appID": "dev.murk.sayosign",
-      "notify": true
-    },
-    {
-      "title": "SayoSign 1.0.0",
-      "identifier": "release-1.0.0",
-      "caption": "First public release. Now in English, Русский and 中文.",
-      "date": "2026-11-22",
-      "tintColor": "#F0566E",
-      "appID": "dev.murk.sayosign",
-      "notify": true
-    }
-  ]
+  "news": []
 }

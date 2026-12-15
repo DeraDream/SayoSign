@@ -20,7 +20,9 @@ enum Paths {
     static var library: URL { dir("Library") }
     static var certificates: URL { dir("Certificates") }
     static var signed: URL { dir("Signed", in: documents) }
-    static var work: URL { dir("Work", in: fm.temporaryDirectory) }
+    static var workRoot: URL { dir("Work", in: fm.temporaryDirectory) }
+    static let runID = UUID().uuidString
+    static var work: URL { dir(runID, in: workRoot) }
     static var tweaks: URL { dir("Tweaks") }
     static var stateFile: URL { support.appendingPathComponent("state.json") }
 }
@@ -48,6 +50,8 @@ final class AppState: ObservableObject {
     @Published var pendingSign: LibraryApp?
     @Published var tab = 0
 
+    var installing = Set<UUID>()
+    private(set) var processing = Set<UUID>()
     private var loading = false
 
     init() { load() }
@@ -87,6 +91,8 @@ final class AppState: ObservableObject {
     /// Puts an imported IPA among the signed apps exactly as it is, so an IPA signed
     /// elsewhere can go through SayoSign's installer without being re-signed.
     func addUnsigned(_ app: LibraryApp) async {
+        guard processing.insert(app.id).inserted else { return }
+        defer { processing.remove(app.id) }
         let root = Paths.library.appendingPathComponent(app.id.uuidString)
         let appDir = appURL(app)
         let level = Int32(settings.compressionLevel)
@@ -167,8 +173,9 @@ final class AppState: ObservableObject {
             // of leaving a duplicate row pointing at stale files.
             if !app.bundleID.isEmpty,
                let existing = library.first(where: { $0.bundleID == app.bundleID }) {
+                guard !processing.contains(existing.id) else { throw SayoError(L("File is in use")) }
+                try Paths.fm.removeItem(at: Paths.library.appendingPathComponent(existing.id.uuidString))
                 library.removeAll { $0.id == existing.id }
-                try? Paths.fm.removeItem(at: appURL(existing))
             }
             library.insert(app, at: 0)
             save()
@@ -261,18 +268,39 @@ final class AppState: ObservableObject {
         return total
     }
 
-    func deleteLibrary(_ app: LibraryApp) {
-        try? Paths.fm.removeItem(at: Paths.library.appendingPathComponent(app.id.uuidString))
-        library.removeAll { $0.id == app.id }
-        save()
+    func protectedIPA(_ app: SignedApp) -> Bool {
+        installing.contains(app.id) || InstallServer.shared.isServing(ipaURL(app))
     }
 
-    func deleteSigned(_ app: SignedApp) {
+    @discardableResult
+    func deleteLibrary(_ app: LibraryApp) -> Bool {
+        guard !processing.contains(app.id) else { show(L("File is in use")); return false }
+        do { try Paths.fm.removeItem(at: Paths.library.appendingPathComponent(app.id.uuidString)) }
+        catch { show(error.localizedDescription); return false }
+        library.removeAll { $0.id == app.id }
+        save()
+        return true
+    }
+
+    @discardableResult
+    func deleteSigned(_ app: SignedApp) -> Bool {
+        guard !protectedIPA(app) else { show(L("File is in use")); return false }
+        let file = ipaURL(app)
+        guard file.resolvingSymlinksInPath().path.hasPrefix(Paths.signed.resolvingSymlinksInPath().path + "/") else {
+            show(L("Invalid resource path")); return false
+        }
+        do { try Paths.fm.removeItem(at: file) }
+        catch { show(error.localizedDescription); return false }
+        let parent = file.deletingLastPathComponent()
+        if parent.lastPathComponent == app.id.uuidString,
+           (try? Paths.fm.contentsOfDirectory(atPath: parent.path).isEmpty) == true {
+            try? Paths.fm.removeItem(at: parent)
+        }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["expiry." + app.id.uuidString])
-        try? Paths.fm.removeItem(at: ipaURL(app))
         Container.remove(app)
         signed.removeAll { $0.id == app.id }
         save()
+        return true
     }
 
     func download(_ url: URL, name: String) async {
@@ -330,12 +358,12 @@ final class AppState: ObservableObject {
             tab = 1
             CertificateImportCoordinator.shared.receive(url)
         case "deb", "dylib":
-            let dst = Paths.tweaks.appendingPathComponent(url.lastPathComponent)
             let scoped = url.startAccessingSecurityScopedResource()
-            try? Paths.fm.removeItem(at: dst)
-            try? Paths.fm.copyItem(at: url, to: dst)
-            if scoped { url.stopAccessingSecurityScopedResource() }
-            show(LF("Saved tweak %@", url.lastPathComponent))
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                _ = try SigningAssets.store(url)
+                show(LF("Saved tweak %@", url.lastPathComponent))
+            } catch { show(error.localizedDescription) }
         default:
             show(L("Unsupported file"))
         }
@@ -459,14 +487,19 @@ final class AppState: ObservableObject {
     }
 
     func performSign(app: LibraryApp, cert c: StoredCertificate, options: SayoCore.SignOptions, tweaks: [URL],
+                     configuration: SigningConfiguration = SigningConfiguration(),
                      progress: @escaping @MainActor (Double, String) -> Void) async throws -> SignedApp {
+        guard processing.insert(app.id).inserted else { throw SayoError(L("File is in use")) }
+        defer { processing.remove(app.id) }
         let src = appURL(app)
         let workRoot = Paths.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let payload = workRoot.appendingPathComponent("Payload", isDirectory: true)
         let appCopy = payload.appendingPathComponent(app.appFolder)
         var opts = options
-        opts.compression = Int32(settings.compressionLevel)
-        let compression = Int32(settings.compressionLevel)
+        let level = configuration.compression ?? settings.compressionLevel
+        guard (0...9).contains(level) else { throw SayoError(L("Invalid compression level")) }
+        let compression = Int32(level)
+        opts.compression = compression
         let appName = opts.displayName.isEmpty ? app.name : opts.displayName
         let certName = c.nickname
         let viaAppleID = c.fromAppleID
@@ -528,15 +561,18 @@ final class AppState: ObservableObject {
                 let finalID = info["CFBundleIdentifier"] as? String ?? ""
                 let finalVersion = info["CFBundleShortVersionString"] as? String ?? ""
                 let finalName = (info["CFBundleDisplayName"] as? String) ?? appName
-                let safe = finalName.replacingOccurrences(of: "/", with: "-")
-                let fileName = "\(safe)_\(finalVersion)_\(UUID().uuidString.prefix(6)).ipa"
-                let out = Paths.signed.appendingPathComponent(fileName)
+                let resultID = UUID()
+                let fileName = try configuration.outputName(app: finalName, version: finalVersion, id: finalID)
+                let folder = Paths.signed.appendingPathComponent(resultID.uuidString)
+                try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+                let out = folder.appendingPathComponent(fileName)
                 for t in temp { try? fm.removeItem(at: t) }
-                try SayoCore.zip(workRoot, to: out, level: compression)
+                do { try SayoCore.zip(workRoot, to: out, level: compression) }
+                catch { try? fm.removeItem(at: folder); throw error }
                 try? fm.removeItem(at: workRoot)
                 let size = (try? fm.attributesOfItem(atPath: out.path)[.size] as? NSNumber)?.int64Value ?? 0
-                return SignedApp(id: UUID(), libraryID: libID, name: finalName, bundleID: finalID, version: finalVersion,
-                                 certificateName: certName, signedAt: Date(), ipaFile: fileName, size: size,
+                return SignedApp(id: resultID, libraryID: libID, name: finalName, bundleID: finalID, version: finalVersion,
+                                 certificateName: certName, signedAt: Date(), ipaFile: resultID.uuidString + "/" + fileName, size: size,
                                  tweaks: tweaks.map { $0.lastPathComponent }, viaAppleID: viaAppleID,
                                  container: container ? true : nil)
             }.value
@@ -564,9 +600,11 @@ final class AppState: ObservableObject {
                 await importIPA(moved, source: "Files")
                 try? fm.removeItem(at: moved)
             case "deb", "dylib":
-                let dst = Paths.tweaks.appendingPathComponent(u.lastPathComponent)
-                try? fm.removeItem(at: dst)
-                if (try? fm.moveItem(at: u, to: dst)) != nil { show(LF("Saved tweak %@", u.lastPathComponent)) }
+                do {
+                    _ = try SigningAssets.store(u)
+                    try fm.removeItem(at: u)
+                    show(LF("Saved tweak %@", u.lastPathComponent))
+                } catch { show(error.localizedDescription) }
             case "p12", "pfx":
                 p12 = u
             case "mobileprovision":

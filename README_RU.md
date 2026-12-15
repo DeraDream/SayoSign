@@ -4,13 +4,15 @@
 
 <h1 align="center">SayoSign</h1>
 
+> [DeraDream/SayoSign](https://github.com/DeraDream/SayoSign) — форк проекта [Asuka4scape-team/SayoSign](https://github.com/Asuka4scape-team/SayoSign) автора **murk**. DeraDream поддерживает форк независимо. Релизы и обновления приложения публикуются в этом репозитории.
+
 <p align="center">
   <b>Милый и очень мощный подписыватель IPA прямо на iPhone.</b><br>
   Подпись через .p12 или бесплатный Apple ID, инжект твиков своим движком хуков, установка без компьютера и интернета.
 </p>
 
 <p align="center">
-  <a href="https://github.com/murk-sus/SayoSign/actions"><img src="https://github.com/murk-sus/SayoSign/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/DeraDream/SayoSign/actions"><img src="https://github.com/DeraDream/SayoSign/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <img src="https://img.shields.io/badge/iOS-15%2B-ff7e8a" alt="iOS 15+">
   <img src="https://img.shields.io/badge/license-GPL--3.0-f0566e" alt="GPL-3.0">
   <a href="README.md"><img src="https://img.shields.io/badge/README-English-ffb3a7" alt="English"></a>
@@ -48,7 +50,7 @@
 
 ## 📲 Установка
 
-1. Скачай `SayoSign.ipa` из [Releases](https://github.com/murk-sus/SayoSign/releases) или последнюю сборку из [Actions](https://github.com/murk-sus/SayoSign/actions).
+1. Скачай `SayoSign.ipa` из [Releases](https://github.com/DeraDream/SayoSign/releases) или последнюю сборку из [Actions](https://github.com/DeraDream/SayoSign/actions).
 2. Один раз подпиши его чем угодно: другим подписывателем, Sideloadly, AltStore или CLI `sayosign` из этого репозитория.
 3. Открой SayoSign → **Настройки → Настройка установщика** и пройди три шага. Это делается один раз.
 
@@ -72,7 +74,9 @@ make
 
 ## 🧾 Источник для AltStore
 
-Добавь `https://murk-sus.github.io/SayoSign/source.json` в AltStore, SideStore, Feather или в сам SayoSign.
+Добавь `https://github.com/DeraDream/SayoSign/releases/latest/download/source.json` в AltStore, SideStore, Feather или в сам SayoSign.
+
+Ссылка заработает после первого стабильного релиза с файлами `SayoSign.ipa` и `source.json`. При следующих публикациях по тегу источник обновится автоматически.
 
 ## 🔍 Ещё
 

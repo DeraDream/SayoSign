@@ -482,3 +482,11 @@
 "Remove unauthorized App Groups before signing." = "Supprimez les groupes d’apps non autorisés avant la signature.";
 
 "No App Groups selected." = "Aucun groupe d’apps sélectionné.";
+
+"Appearance and language" = "Apparence et langue";
+"Signing and installation" = "Signature et installation";
+"Signing settings" = "Réglages de signature";
+"Installation settings" = "Réglages d’installation";
+"Apple ID signing settings" = "Signature avec l’identifiant Apple";
+"OTA installation settings" = "Installation OTA";
+"Pairing settings" = "Réglages de jumelage";

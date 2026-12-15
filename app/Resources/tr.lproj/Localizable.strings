@@ -482,3 +482,11 @@
 "Remove unauthorized App Groups before signing." = "İmzalamadan önce yetkilendirilmemiş Uygulama Gruplarını kaldırın.";
 
 "No App Groups selected." = "Uygulama Grubu seçilmedi.";
+
+"Appearance and language" = "Görünüm ve dil";
+"Signing and installation" = "İmzalama ve yükleme";
+"Signing settings" = "İmzalama ayarları";
+"Installation settings" = "Yükleme ayarları";
+"Apple ID signing settings" = "Apple ID ile imzalama";
+"OTA installation settings" = "OTA yükleme ayarları";
+"Pairing settings" = "Eşleme ayarları";

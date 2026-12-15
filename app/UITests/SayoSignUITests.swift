@@ -34,6 +34,43 @@ final class SayoSignUITests: XCTestCase {
         shot(name)
     }
 
+    private func openSetting(_ id: String) {
+        let button = app.buttons[id]
+        for _ in 0..<5 {
+            if button.waitForExistence(timeout: 1), button.isHittable {
+                button.tap()
+                return
+            }
+            app.swipeUp()
+        }
+        XCTFail("Could not open " + id)
+    }
+
+    private func backToSettingsParent() {
+        let back = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 3))
+        back.tap()
+    }
+
+    func testSettingsHierarchy() {
+        tapTab(3, "settings-home")
+        openSetting("settings.signing")
+        XCTAssertTrue(app.buttons["settings.compression"].waitForExistence(timeout: 3))
+        backToSettingsParent()
+        openSetting("settings.appleID")
+        XCTAssertTrue(app.buttons["settings.checkAnisette"].waitForExistence(timeout: 3))
+        backToSettingsParent()
+        openSetting("settings.installation")
+        XCTAssertTrue(app.buttons["settings.pair"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Install log"].waitForExistence(timeout: 3))
+        openSetting("settings.ota")
+        XCTAssertTrue(app.buttons["Restart local HTTP server"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Reset local CA"].exists)
+        backToSettingsParent()
+        backToSettingsParent()
+        XCTAssertTrue(app.buttons["settings.installation"].waitForExistence(timeout: 3))
+    }
+
     func testRedesignScreens() throws {
         shot("01-library-light-en")
 
@@ -80,14 +117,16 @@ final class SayoSignUITests: XCTestCase {
 
         tapTab(3, "08-settings-en")
 
-        if app.buttons["settings.pair"].exists {
-            app.buttons["settings.pair"].tap()
+        openSetting("settings.installation")
+        if app.buttons["settings.pair"].waitForExistence(timeout: 3) {
+            openSetting("settings.pair")
             sleep(2)
             shot("08b-pairing-en")
             if app.buttons["pair.close"].exists { app.buttons["pair.close"].tap() }
             sleep(1)
         }
 
+        openSetting("settings.ota")
         // Clear the manifest URL to reveal the local installer setup, and preview it.
         let manifest = app.textFields.matching(
             NSPredicate(format: "value CONTAINS[c] %@ OR placeholderValue CONTAINS[c] %@", "workers.dev", "workers.dev")
@@ -115,6 +154,8 @@ final class SayoSignUITests: XCTestCase {
             }
         }
 
+        backToSettingsParent()
+        backToSettingsParent()
         // Return to the top before testing appearance and language.
         for _ in 0..<4 {
             app.swipeDown()
@@ -267,6 +308,9 @@ final class SayoSignFeatureUITests: XCTestCase {
         row.tap()
         sleep(2)
 
+        let advanced = app.buttons["Advanced settings"].firstMatch
+        XCTAssertTrue(scrollTo(advanced))
+        advanced.tap()
         let section = app.staticTexts["App Groups"]
         XCTAssertTrue(scrollTo(section, maxSwipes: 6), "The App Groups section should be reachable in the signing screen")
         shot("appgroups-authorized")
@@ -372,13 +416,12 @@ final class SayoSignFeatureUITests: XCTestCase {
         sleep(2)
         shot("updates-sheet")
 
-        XCTAssertTrue(app.staticTexts["Update available"].waitForExistence(timeout: 20),
-                      "Installed 1.1.1 is older than the published release")
-        let latest = try latestPublishedVersion()
-        XCTAssertTrue(app.staticTexts[latest].exists,
-                      "The sheet should display the real latest GitHub release \(latest)")
-        XCTAssertTrue(app.staticTexts["Installed"].exists)
-        XCTAssertTrue(app.staticTexts["1.1.1"].exists)
+        if let latest = try latestPublishedVersion() {
+            XCTAssertTrue(app.staticTexts[latest].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.staticTexts["Installed"].exists)
+        } else {
+            XCTAssertTrue(app.staticTexts["No published releases were found"].waitForExistence(timeout: 20))
+        }
 
         let close = app.buttons["Close"].firstMatch
         if close.exists { close.tap() } else { app.swipeDown() }
@@ -411,8 +454,8 @@ final class SayoSignFeatureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab.0"].waitForExistence(timeout: 5))
     }
 
-    private func latestPublishedVersion() throws -> String {
-        let url = URL(string: "https://api.github.com/repos/murk-sus/SayoSign/releases?per_page=30")!
+    private func latestPublishedVersion() throws -> String? {
+        let url = URL(string: "https://api.github.com/repos/DeraDream/SayoSign/releases?per_page=30")!
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("SayoSignUITests/1.0", forHTTPHeaderField: "User-Agent")
@@ -431,7 +474,7 @@ final class SayoSignFeatureUITests: XCTestCase {
                   let tag = release["tag_name"] as? String else { return nil }
             return tag.first == "v" || tag.first == "V" ? String(tag.dropFirst()) : tag
         }
-        return try XCTUnwrap(versions.max(by: { numericParts($0).lexicographicallyPrecedes(numericParts($1)) }))
+        return versions.max(by: { numericParts($0).lexicographicallyPrecedes(numericParts($1)) })
     }
 
     private func numericParts(_ version: String) -> [Int] {

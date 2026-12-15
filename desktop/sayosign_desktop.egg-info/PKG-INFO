@@ -28,14 +28,14 @@ Sign and install IPA files on your iPhone from **Linux**, Windows or macOS. An o
 **Linux**
 
 ```sh
-git clone https://github.com/murk-sus/SayoSign && cd SayoSign
+git clone https://github.com/DeraDream/SayoSign && cd SayoSign
 ./desktop/install-linux.sh
 sayosign-desktop
 ```
 
 Needs `usbmuxd` (Arch: `pacman -S usbmuxd`, Debian/Ubuntu: `apt install usbmuxd`), Python 3.10+, OpenSSL headers, zlib and liblzma to build the engine.
 
-**Windows / macOS**: grab the build from [Releases](https://github.com/murk-sus/SayoSign/releases). On Windows, install iTunes (or Apple Devices) so the iPhone driver is present.
+**Windows / macOS**: grab the build from [Releases](https://github.com/DeraDream/SayoSign/releases). On Windows, install iTunes (or Apple Devices) so the iPhone driver is present.
 
 **From source, any OS**
 

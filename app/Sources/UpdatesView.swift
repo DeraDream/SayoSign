@@ -109,7 +109,7 @@ struct UpdatesView: View {
                     Spacer()
                 }
                 VStack(spacing: 8) {
-                    Link(destination: URL(string: store.release?.htmlURL ?? "https://github.com/murk-sus/SayoSign/releases")!) {
+                    Link(destination: URL(string: store.release?.htmlURL ?? SayoProject.github + "/releases")!) {
                         Label(L("Open release page"), systemImage: "arrow.up.right.square")
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)

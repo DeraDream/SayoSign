@@ -1,6 +1,11 @@
 import Foundation
 import SwiftUI
 
+enum SayoProject {
+    static let repository = "DeraDream/SayoSign"
+    static let github = "https://github.com/" + repository
+}
+
 struct ReleaseInfo: Codable, Equatable {
     var version: String
     var tag: String
@@ -65,9 +70,9 @@ final class UpdateStore: ObservableObject {
     @Published private(set) var usingCache = false
     @Published var errorMessage: String?
 
-    private let cacheKey = "sayosign.updates.cache.v2"
+    private let cacheKey = "sayosign.updates.cache.v2.\(SayoProject.repository)"
     private let cacheLifetime: TimeInterval = 6 * 60 * 60
-    private let endpoint = "https://api.github.com/repos/murk-sus/SayoSign/releases?per_page=30"
+    private let endpoint = "https://api.github.com/repos/\(SayoProject.repository)/releases?per_page=30"
     private var requestInFlight = false
 
     init() {

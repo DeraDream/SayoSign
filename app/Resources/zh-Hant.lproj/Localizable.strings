@@ -482,3 +482,11 @@
 "Remove unauthorized App Groups before signing." = "簽名前請移除未授權的 App 群組。";
 
 "No App Groups selected." = "未選擇 App 群組。";
+
+"Appearance and language" = "外觀與語言";
+"Signing and installation" = "簽署與安裝";
+"Signing settings" = "簽署設定";
+"Installation settings" = "安裝設定";
+"Apple ID signing settings" = "Apple ID 簽署設定";
+"OTA installation settings" = "OTA 安裝設定";
+"Pairing settings" = "配對安裝設定";

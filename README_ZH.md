@@ -4,13 +4,15 @@
 
 <h1 align="center">SayoSign</h1>
 
+> 本项目 [DeraDream/SayoSign](https://github.com/DeraDream/SayoSign) fork 自原作者 **murk** 的 [Asuka4scape-team/SayoSign](https://github.com/Asuka4scape-team/SayoSign)。本分支由 DeraDream 独立维护，版本发布和应用内更新均来自本仓库。
+
 <p align="center">
   <b>可爱又强大的 iPhone 设备端 IPA 签名工具。</b><br>
   使用 .p12 或免费 Apple ID 签名，用自研 Hook 引擎注入插件，无需电脑离线安装。
 </p>
 
 <p align="center">
-  <a href="https://github.com/murk-sus/SayoSign/actions"><img src="https://github.com/murk-sus/SayoSign/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/DeraDream/SayoSign/actions"><img src="https://github.com/DeraDream/SayoSign/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <img src="https://img.shields.io/badge/iOS-15%2B-ff7e8a" alt="iOS 15+">
   <img src="https://img.shields.io/badge/license-GPL--3.0-f0566e" alt="GPL-3.0">
   <a href="README.md"><img src="https://img.shields.io/badge/README-English-ffb3a7" alt="English"></a>
@@ -37,7 +39,7 @@
 
 ## 📲 安装
 
-1. 从 [Releases](https://github.com/murk-sus/SayoSign/releases) 下载 `SayoSign.ipa`（或从 [Actions](https://github.com/murk-sus/SayoSign/actions) 获取最新构建）。
+1. 从 [Releases](https://github.com/DeraDream/SayoSign/releases) 下载 `SayoSign.ipa`（或从 [Actions](https://github.com/DeraDream/SayoSign/actions) 获取最新构建）。
 2. 用任意方式签名一次：其他签名工具、Sideloadly、AltStore，或本仓库的 `sayosign` 命令行工具。
 3. 打开 SayoSign → **设置 → 本地安装器设置**，按三个步骤操作。只需设置一次。
 
@@ -54,7 +56,9 @@ make
 
 ## 🧾 AltStore 软件源
 
-将 `https://murk-sus.github.io/SayoSign/source.json` 添加到 AltStore、SideStore、Feather 或 SayoSign 本身。
+将 `https://github.com/DeraDream/SayoSign/releases/latest/download/source.json` 添加到 AltStore、SideStore、Feather 或 SayoSign 本身。
+
+本分支首次发布同时包含 `SayoSign.ipa` 和 `source.json` 的正式版后，订阅地址生效。后续通过标签构建发布时，订阅源会自动更新。
 
 ## 🔍 另见
 

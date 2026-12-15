@@ -482,3 +482,11 @@
 "Remove unauthorized App Groups before signing." = "أزل مجموعات التطبيقات غير المصرّح بها قبل التوقيع.";
 
 "No App Groups selected." = "لم يتم اختيار مجموعات تطبيقات.";
+
+"Appearance and language" = "المظهر واللغة";
+"Signing and installation" = "التوقيع والتثبيت";
+"Signing settings" = "إعدادات التوقيع";
+"Installation settings" = "إعدادات التثبيت";
+"Apple ID signing settings" = "إعدادات التوقيع باستخدام Apple ID";
+"OTA installation settings" = "إعدادات التثبيت عبر OTA";
+"Pairing settings" = "إعدادات الاقتران";
