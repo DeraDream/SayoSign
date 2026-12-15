@@ -419,3 +419,76 @@ final class IPAImportTests: XCTestCase {
         return out
     }
 }
+
+@MainActor
+final class SelfUpdateKeepAliveTests: XCTestCase {
+    func testSelfUpdateReleasesOnlyItsOwnKeepAliveAndCanRetry() async throws {
+        let server = InstallServer()
+        try await server.start(port: Int.random(in: 30000...45000), secure: false)
+        let client = URLSession(configuration: .ephemeral)
+        defer { client.invalidateAndCancel() }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let own = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let update = Served(ipa: dir.appendingPathComponent("self"), bundleID: own.uppercased(),
+                            version: "2", title: "Example", icon: nil, token: UUID().uuidString, trace: InstallTrace())
+        let other = Served(ipa: dir.appendingPathComponent("other"), bundleID: own + ".other",
+                           version: "2", title: "SayoSign", icon: nil, token: UUID().uuidString, trace: InstallTrace())
+        let payload = Data(repeating: 42, count: 720_000)
+        try payload.write(to: update.ipa)
+        try payload.write(to: other.ipa)
+        server.serve(other)
+        server.serve(update)
+        defer { server.withdraw(other.token); server.withdraw(update.token) }
+        func request(_ session: Served, method: String = "GET") -> URLRequest {
+            var req = URLRequest(url: URL(string: server.httpBase + "/app.ipa?t=" + session.token)!,
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+            req.httpMethod = method
+            return req
+        }
+        func waitForRelease(_ token: String) async throws {
+            for _ in 0..<100 {
+                if !server.holdsKeepAlive(token) { return }
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTFail("Keep-alive was not released promptly")
+        }
+        _ = try await Installer.ping(server.httpBase)
+        let (head, response) = try await client.data(for: request(update, method: "HEAD"))
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertTrue(head.isEmpty)
+        XCTAssertTrue(server.holdsKeepAlive(update.token))
+        XCTAssertTrue(server.holdsKeepAlive(other.token))
+
+        let otherRequest = request(other)
+        async let regular = client.data(for: otherRequest)
+        let (data, _) = try await client.data(for: request(update))
+        XCTAssertEqual(data, payload)
+        try await waitForRelease(update.token)
+        let (otherData, _) = try await regular
+        XCTAssertEqual(otherData, payload)
+        XCTAssertTrue(server.holdsKeepAlive(other.token))
+        XCTAssertTrue(server.isServing(update.ipa))
+        server.withdraw(other.token)
+        try await waitForRelease(other.token)
+
+        // Interrupt a retry before EOF. A partial GET must not count as a completed self-update.
+        let file = try FileHandle(forWritingTo: update.ipa)
+        try file.truncate(atOffset: 64 * 1024 * 1024)
+        try file.close()
+        let (stream, _) = try await client.bytes(for: request(update))
+        stream.task.cancel()
+        for _ in 0..<200 {
+            if InstallLog.shared.displayedEntries(session: update.trace.id).contains(where: { $0.line.contains("transfer incomplete") }) { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(InstallLog.shared.displayedEntries(session: update.trace.id).contains { $0.line.contains("transfer incomplete") })
+        XCTAssertTrue(server.holdsKeepAlive(update.token))
+        try payload.write(to: update.ipa)
+        let (retry, _) = try await client.data(for: request(update))
+        XCTAssertEqual(retry, payload)
+        try await waitForRelease(update.token)
+        XCTAssertTrue(server.isServing(update.ipa))
+    }
+}

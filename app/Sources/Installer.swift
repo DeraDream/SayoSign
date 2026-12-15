@@ -168,6 +168,12 @@ struct Served {
     var token: String
     var trace: InstallTrace = .server
     var openTime: TimeInterval?
+    var isSelfUpdate: Bool {
+        guard let own = Bundle.main.bundleIdentifier, !own.isEmpty else { return false }
+        return bundleID.caseInsensitiveCompare(own) == .orderedSame
+    }
+    var keepAliveReleased = false
+    var cleanupID: UUID?
 }
 
 // Listener and background lifecycle run on main. Sessions and connections belong to queue.
@@ -178,7 +184,11 @@ final class InstallServer: @unchecked Sendable {
     @MainActor private var preparing = false
     private let queue = DispatchQueue(label: "dev.murk.sayosign.server")
     private var sessions: [String: Served] = [:]
-    private var transfers: [ObjectIdentifier: String] = [:]
+    private struct Transfer {
+        let token: String
+        var finished = false
+    }
+    private var transfers: [ObjectIdentifier: Transfer] = [:]
     private var connections: [ObjectIdentifier: NWConnection] = [:]
     private var activity: [ObjectIdentifier: DispatchTime] = [:]
     private var diagnostics: [ObjectIdentifier: InstallConnectionLog] = [:]
@@ -187,6 +197,7 @@ final class InstallServer: @unchecked Sendable {
     private var player: AVAudioPlayer?
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
     private var owners = Set<String>()
+    @MainActor func holdsKeepAlive(_ owner: String) -> Bool { owners.contains(owner) }
     private var backgroundGeneration = UUID()
 
     @MainActor var httpsBase: String { queue.sync { "https://localhost:\(port)" } }
@@ -251,7 +262,7 @@ final class InstallServer: @unchecked Sendable {
         queue.sync {
             let superseded = sessions.values.filter { $0.ipa == s.ipa }.map(\.token)
             sessions[s.token] = s
-            s.trace.note("Session registered · keep-alive requested")
+            s.trace.note(s.isSelfUpdate ? "Self-update registered · keep-alive requested" : "Session registered · keep-alive requested")
             keepAlive(true, owner: s.token)
             for token in superseded { removeSession(token) }
             expire(s.token, after: 600)
@@ -265,15 +276,40 @@ final class InstallServer: @unchecked Sendable {
     func withdraw(_ token: String) { queue.async { self.removeSession(token) } }
 
     private func removeSession(_ token: String) {
-        guard !transfers.values.contains(token), let session = sessions.removeValue(forKey: token) else { return }
+        guard !transfers.values.contains(where: { $0.token == token }),
+              let session = sessions.removeValue(forKey: token) else { return }
         firstRequests[token] = nil
-        session.trace.note("Session released · keep-alive released")
-        keepAlive(false, owner: token)
+        session.trace.note("Session released")
+        if !session.keepAliveReleased { keepAlive(false, owner: token, trace: session.trace) }
     }
 
     private func expire(_ token: String, after seconds: Int) {
-        sessions[token]?.trace.note("Cleanup scheduled in \(seconds) s")
-        queue.asyncAfter(deadline: .now() + .seconds(seconds)) { self.removeSession(token) }
+        guard let session = sessions[token] else { return }
+        // A retried self-update gets a fresh window. Leave ordinary OTA deadlines unchanged.
+        let id = session.isSelfUpdate ? UUID() : nil
+        sessions[token]?.cleanupID = id
+        session.trace.note("Cleanup scheduled in \(seconds) s")
+        queue.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak self] in
+            guard let self, self.sessions[token]?.cleanupID == id else { return }
+            self.removeSession(token)
+        }
+    }
+
+    private func transferClosed(_ transfer: Transfer) {
+        let token = transfer.token
+        guard let session = sessions[token] else { return }
+        if session.isSelfUpdate {
+            guard !transfers.values.contains(where: { $0.token == token }) else { return }
+            if transfer.finished {
+                // Keep the URL valid for retries without holding the app awake for its own replacement.
+                sessions[token]?.keepAliveReleased = true
+                session.trace.note("Self-update IPA sent · releasing keep-alive")
+                keepAlive(false, owner: token, trace: session.trace)
+            } else {
+                session.trace.note("Self-update transfer incomplete · retaining keep-alive for retry")
+            }
+        }
+        expire(token, after: 20)
     }
 
     private func accept(_ c: NWConnection) {
@@ -293,8 +329,8 @@ final class InstallServer: @unchecked Sendable {
                 self.diagnostics[id] = nil
                 self.connections[id] = nil
                 self.activity[id] = nil
-                if let token = self.transfers.removeValue(forKey: id) {
-                    self.expire(token, after: 20)
+                if let transfer = self.transfers.removeValue(forKey: id) {
+                    self.transferClosed(transfer)
                 }
                 c.cancel()
             default: break
@@ -462,7 +498,12 @@ final class InstallServer: @unchecked Sendable {
             })
             return
         }
-        transfers[ObjectIdentifier(c)] = session.token
+        if session.keepAliveReleased {
+            sessions[session.token]?.keepAliveReleased = false
+            session.trace.note("Self-update GET retry · keep-alive requested")
+            keepAlive(true, owner: session.token)
+        }
+        transfers[ObjectIdentifier(c)] = Transfer(token: session.token)
         func pump() {
             guard self.connections[ObjectIdentifier(c)] === c else { try? h.close(); return }
             let chunk: Data
@@ -475,6 +516,9 @@ final class InstallServer: @unchecked Sendable {
             if chunk.isEmpty {
                 try? h.close()
                 c.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { error in
+                    if error == nil, size > 0, bytesSent == size, log?.method == "GET" {
+                        self.transfers[ObjectIdentifier(c)]?.finished = true
+                    }
                     log?.reason = error.map { "final send: \($0)" } ?? (bytesSent == size ? "IPA sent" : "short read")
                     log?.progress(bytesSent, size: size, stage: log?.reason ?? "EOF")
                     c.cancel()
@@ -509,7 +553,7 @@ final class InstallServer: @unchecked Sendable {
         })
     }
 
-    func keepAlive(_ on: Bool, owner: String) {
+    func keepAlive(_ on: Bool, owner: String, trace: InstallTrace? = nil) {
         DispatchQueue.main.async {
             if on {
                 self.owners.insert(owner)
@@ -531,7 +575,11 @@ final class InstallServer: @unchecked Sendable {
                 p?.play()
                 self.player = p
             } else {
-                guard self.owners.remove(owner) != nil, self.owners.isEmpty else { return }
+                guard self.owners.remove(owner) != nil else { return }
+                guard self.owners.isEmpty else {
+                    trace?.note("Keep-alive released · shared by \(self.owners.count) other task(s)")
+                    return
+                }
                 self.player?.stop()
                 self.player = nil
                 try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
@@ -539,6 +587,7 @@ final class InstallServer: @unchecked Sendable {
                     UIApplication.shared.endBackgroundTask(self.bgTask)
                     self.bgTask = .invalid
                 }
+                trace?.note("Keep-alive released · no remaining owners")
             }
         }
     }
