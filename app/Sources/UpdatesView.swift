@@ -47,8 +47,8 @@ struct UpdatesView: View {
                             releaseNotesCard(r)
                         }
 
-                        if let message = store.errorMessage, store.usingCache {
-                            BannerView(kind: .warning, text: message)
+                        if store.usingCache {
+                            BannerView(kind: .warning, text: L("Could not refresh the update information. Showing the last saved result."))
                         }
 
                         Button {
@@ -69,7 +69,7 @@ struct UpdatesView: View {
             }
             .navigationBarHidden(true)
             .task {
-                if store.phase == .idle { await store.check(force: false) }
+                await store.check(force: true)
             }
         }
         .navigationViewStyle(.stack)
@@ -180,7 +180,7 @@ struct UpdatesView: View {
         VStack(spacing: 10) {
             SayoInfoRow(L("Installed"), store.currentVersion)
             DividerSoft()
-            SayoInfoRow(L("Latest release"), r.version)
+            SayoInfoRow(L(store.usingCache ? "Cached result" : "Latest release"), r.version)
             if let date = r.publishedAt {
                 DividerSoft()
                 SayoInfoRow(L("Published"), date.updateDisplayDate)
@@ -188,10 +188,6 @@ struct UpdatesView: View {
             if let checked = store.lastChecked {
                 DividerSoft()
                 SayoInfoRow(L("Last checked"), checked.updateRelative)
-            }
-            if store.usingCache {
-                DividerSoft()
-                SayoInfoRow(L("Source"), L("Cached result"))
             }
         }
         .padding(15)

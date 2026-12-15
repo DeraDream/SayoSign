@@ -4,6 +4,80 @@ import SwiftUI
 
 @MainActor
 final class UpdateVersionTests: XCTestCase {
+    func testUpdateChecksBypassCachesAndRecoverAfterOfflineLaunch() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var requests: [URLRequest] = []
+        var offline = false
+        let fetch: (URLRequest) async throws -> (Data, URLResponse) = { request in
+            requests.append(request)
+            if offline { throw URLError(.notConnectedToInternet) }
+            let data = Data(#"[{"tag_name":"v999.0","draft":false,"prerelease":false,"html_url":"https://example.org","assets":[]}]"#.utf8)
+            return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let store = UpdateStore(defaults: defaults, fetch: fetch)
+        await store.checkIfNeeded()
+        await store.checkIfNeeded()
+        XCTAssertEqual(requests.count, 1)
+        await store.check(force: true)
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(Set(requests.compactMap(\.url)).count, 2)
+        XCTAssertTrue(requests.allSatisfy { $0.cachePolicy == .reloadIgnoringLocalCacheData })
+        XCTAssertEqual(store.phase, .available)
+
+        let relaunched = UpdateStore(defaults: defaults, fetch: fetch)
+        XCTAssertNil(relaunched.release)
+        offline = true
+        await relaunched.checkIfNeeded()
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertTrue(relaunched.usingCache)
+        XCTAssertEqual(relaunched.latestVersion, "999.0")
+        guard case .failed = relaunched.phase else { return XCTFail("Offline result must be marked stale") }
+        offline = false
+        await relaunched.checkIfNeeded()
+        XCTAssertEqual(requests.count, 4)
+        XCTAssertFalse(relaunched.usingCache)
+        XCTAssertEqual(relaunched.phase, .available)
+    }
+
+    func testOlderReleaseIsNotShownAfterUpgradeWhenOffline() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = UpdateStore(defaults: defaults) { request in
+            let data = Data(#"[{"tag_name":"v1.4.3","draft":false,"prerelease":false,"html_url":"https://example.org","assets":[]}]"#.utf8)
+            return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        await old.check()
+        XCTAssertEqual(old.latestVersion, "1.4.3")
+        let upgraded = UpdateStore(defaults: defaults) { _ in throw URLError(.notConnectedToInternet) }
+        await upgraded.checkIfNeeded()
+        XCTAssertNil(upgraded.latestVersion)
+        XCTAssertFalse(upgraded.usingCache)
+    }
+
+    func testLatestSourceBypassesStaleRedirectsWithoutChangingSubscription() throws {
+        let link = "https://github.com/DeraDream/SayoSign/releases/latest/download/source.json"
+        for suffix in ["", "?t=144&key=a%2Bb%26c#section"] {
+            let url = try XCTUnwrap(URL(string: link + suffix))
+            let request = RepoParser.sourceRequest(url)
+            let first = try XCTUnwrap(request.url)
+            XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
+            XCTAssertNotEqual(first, RepoParser.sourceRequest(url).url)
+            XCTAssertEqual(first.fragment, url.fragment)
+            let query = try XCTUnwrap(URLComponents(url: first, resolvingAgainstBaseURL: false)?.percentEncodedQuery)
+            XCTAssertTrue(query.hasPrefix(suffix.isEmpty ? "_sayo_refresh=" : "t=144&key=a%2Bb%26c&_sayo_refresh="))
+            XCTAssertEqual(RepoParser.parse(["apps": []], url: url, id: UUID()).url, link + suffix)
+        }
+        for link in ["https://github.com/owner/repo/releases/download/v1/source.json",
+                     "https://github.com.example.org/owner/repo/releases/latest/download/source.json",
+                     "https://example.org/source.json?signature=a%2Bb"] {
+            let url = try XCTUnwrap(URL(string: link))
+            XCTAssertEqual(RepoParser.sourceRequest(url).url, url)
+        }
+    }
+
     func testSourceActions() {
         XCTAssertEqual(SourceAction.resolve(local: nil, remote: "1.0"), .get)
         XCTAssertEqual(SourceAction.resolve(local: "1.9", remote: "1.10"), .update)

@@ -68,16 +68,18 @@ final class UpdateStore: ObservableObject {
     @Published private(set) var release: ReleaseInfo?
     @Published private(set) var lastChecked: Date?
     @Published private(set) var usingCache = false
-    @Published var errorMessage: String?
 
     private let cacheKey = "sayosign.updates.cache.v2.\(SayoProject.repository)"
-    private let cacheLifetime: TimeInterval = 6 * 60 * 60
+    private let defaults: UserDefaults
+    private let fetch: (URLRequest) async throws -> (Data, URLResponse)
+    private let automaticInterval: TimeInterval = 15 * 60
     private let endpoint = "https://api.github.com/repos/\(SayoProject.repository)/releases?per_page=30"
     private var requestInFlight = false
 
-    init() {
-        loadCache()
-        refreshPhaseFromCache()
+    init(defaults: UserDefaults = .standard,
+         fetch: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) }) {
+        self.defaults = defaults
+        self.fetch = fetch
     }
 
     var currentVersion: String {
@@ -105,34 +107,27 @@ final class UpdateStore: ObservableObject {
     }
 
     func checkIfNeeded() async {
-        if requestInFlight { return }
-        if release != nil, let checked = lastChecked, Date().timeIntervalSince(checked) < cacheLifetime {
-            refreshPhaseFromCache()
-            return
-        }
         await check(force: false)
     }
 
     func check(force: Bool = true) async {
         guard !requestInFlight else { return }
-        if !force, release != nil, let checked = lastChecked,
-           Date().timeIntervalSince(checked) < cacheLifetime {
-            refreshPhaseFromCache()
-            return
-        }
+        // Only a successful check in this process can suppress a foreground refresh.
+        if !force, !usingCache, let checked = lastChecked,
+           (0..<automaticInterval).contains(Date().timeIntervalSince(checked)) { return }
 
         requestInFlight = true
         phase = .checking
-        errorMessage = nil
         defer { requestInFlight = false }
 
-        var request = URLRequest(url: URL(string: endpoint)!)
-        request.timeoutInterval = 20
+        let url = URL(string: endpoint + "&_sayo_refresh=" + UUID().uuidString)!
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("SayoSign/\(currentVersion) (iOS)", forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await fetch(request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 throw SayoError(LF("GitHub returned HTTP %@", String((response as? HTTPURLResponse)?.statusCode ?? 0)))
             }
@@ -163,33 +158,23 @@ final class UpdateStore: ObservableObject {
             saveCache(latest, at: lastChecked!)
             phase = Self.compareVersions(latest.version, currentVersion) > 0 ? .available : .upToDate
         } catch {
-            if let cached = release {
-                usingCache = true
-                errorMessage = LX("Could not refresh the update information. Showing the last saved result.",
-                                  error.localizedDescription)
-                phase = Self.compareVersions(cached.version, currentVersion) > 0 ? .available : .upToDate
-            } else {
-                phase = .failed(error.localizedDescription)
-                errorMessage = error.localizedDescription
-            }
+            if release == nil { loadCache() }
+            usingCache = release != nil
+            phase = .failed(error.localizedDescription)
         }
     }
 
-    private func refreshPhaseFromCache() {
-        guard let release = release else { return }
-        phase = Self.compareVersions(release.version, currentVersion) > 0 ? .available : .upToDate
-    }
-
     private func loadCache() {
-        guard let data = UserDefaults.standard.data(forKey: cacheKey),
-              let cached = try? JSONDecoder().decode(CachedUpdate.self, from: data) else { return }
+        guard let data = defaults.data(forKey: cacheKey),
+              let cached = try? JSONDecoder().decode(CachedUpdate.self, from: data),
+              Self.compareVersions(cached.release.version, currentVersion) >= 0 else { return }
         release = cached.release
         lastChecked = cached.checkedAt
     }
 
     private func saveCache(_ release: ReleaseInfo, at date: Date) {
         if let data = try? JSONEncoder().encode(CachedUpdate(release: release, checkedAt: date)) {
-            UserDefaults.standard.set(data, forKey: cacheKey)
+            defaults.set(data, forKey: cacheKey)
         }
     }
 
@@ -219,10 +204,6 @@ final class UpdateStore: ObservableObject {
             Int(part.prefix { $0.isNumber }) ?? 0
         }
     }
-}
-
-private func LX(_ key: String, _ detail: String) -> String {
-    L(key) + " " + detail
 }
 
 extension Date {

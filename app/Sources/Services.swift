@@ -129,10 +129,24 @@ final class Downloader: NSObject, URLSessionDownloadDelegate {
 }
 
 enum RepoParser {
-    static func fetch(_ url: URL, id: UUID) async throws -> RepoSource {
+    static func sourceRequest(_ url: URL) -> URLRequest {
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         req.timeoutInterval = 30
         req.setValue("SayoSign/1.0", forHTTPHeaderField: "User-Agent")
+        // An intermediary can cache GitHub's latest-release redirect independently of URLCache.
+        let path = url.pathComponents
+        if url.host?.lowercased() == "github.com", path.count == 7,
+           path[3...5].elementsEqual(["releases", "latest", "download"]),
+           var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            let query = parts.percentEncodedQuery ?? ""
+            parts.percentEncodedQuery = (query.isEmpty ? "" : query + "&") + "_sayo_refresh=" + UUID().uuidString
+            req.url = parts.url ?? url
+        }
+        return req
+    }
+
+    static func fetch(_ url: URL, id: UUID) async throws -> RepoSource {
+        let req = sourceRequest(url)
         let (data, resp) = try await URLSession.shared.data(for: req)
         if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) { throw SayoError("HTTP \(h.statusCode)") }
         guard let json = try? JSONSerialization.jsonObject(with: data) else { throw SayoError(L("This source is not valid JSON")) }

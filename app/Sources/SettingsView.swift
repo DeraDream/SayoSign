@@ -150,7 +150,7 @@ struct SettingsView: View {
 
                         SettingsPanel(title: L("Updates"), symbol: "arrow.triangle.2.circlepath") {
                             SettingsLinkRow(title: L("Check for Updates"),
-                                            subtitle: updates.release.map { LF("Latest release: %@", $0.version) } ?? L("Check GitHub Releases for a newer version."),
+                                            subtitle: updates.release.map { updates.usingCache ? L("Cached result") + " · " + $0.version : LF("Latest release: %@", $0.version) } ?? L("Check GitHub Releases for a newer version."),
                                             symbol: "arrow.triangle.2.circlepath",
                                             tint: Theme.lilac,
                                             value: updates.statusText,
