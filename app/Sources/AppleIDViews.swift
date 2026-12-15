@@ -214,7 +214,7 @@ struct AppleIDView: View {
                 SectionLabel(title: "UDID")
                 SayoTextField(title: "UDID", placeholder: "00008110-000000000000001E", text: $udid,
                               capitalization: .characters, mono: true)
-                Button { detectUDID() } label: {
+                Button { Task { await detectUDID() } } label: {
                     Label(L("Detect UDID automatically"), systemImage: "iphone.radiowaves.left.and.right")
                         .font(SayoType.captionStrong)
                         .foregroundColor(Theme.coral)
@@ -443,15 +443,16 @@ struct AppleIDView: View {
         await finish(team: team)
     }
 
-    func detectUDID() {
+    func detectUDID() async {
         let server = InstallServer.shared
-        do { try server.startPlain(port: state.settings.serverPort) } catch {
+        do { try await server.start(port: state.settings.serverPort, secure: false) } catch {
             self.error = error.localizedDescription
             return
         }
-        server.keepAlive(true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 300) { server.keepAlive(false) }
-        if let u = URL(string: "\(server.httpBase)/udid.mobileconfig") { UIApplication.shared.open(u) }
+        let owner = UUID().uuidString
+        server.keepAlive(true, owner: owner)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 300) { server.keepAlive(false, owner: owner) }
+        if let u = URL(string: "\(server.httpBase)/udid.mobileconfig") { await UIApplication.shared.open(u) }
     }
 
     func start() async {

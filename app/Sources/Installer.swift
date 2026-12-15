@@ -22,7 +22,7 @@ enum LocalCA {
     }
 
     static func makeKey(tag: Data) throws -> SecKey {
-        SecItemDelete([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag] as CFDictionary)
+        if tag == leafTag { SecItemDelete([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag] as CFDictionary) }
         let attrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
                                     kSecAttrKeySizeInBits as String: 2048,
                                     kSecPrivateKeyAttrs as String: [kSecAttrIsPermanent as String: true,
@@ -82,10 +82,11 @@ enum LocalCA {
             return
         }
         let caKey: SecKey
-        if let k = key(tag: caTag), FileManager.default.fileExists(atPath: caFile.path) {
+        if FileManager.default.fileExists(atPath: caFile.path) {
+            guard let k = key(tag: caTag) else { throw SayoError(L("Local CA identity is missing")) }
             caKey = k
         } else {
-            caKey = try makeKey(tag: caTag)
+            caKey = try key(tag: caTag) ?? makeKey(tag: caTag)
             guard let caPub = publicDER(caKey),
                   let caCert = buildCert(serial: UInt64(Date().timeIntervalSince1970), issuer: "SayoSign Local CA (\(UIDevice.current.name))",
                                          subject: "SayoSign Local CA (\(UIDevice.current.name))", days: 3650, pub: caPub, issuerPub: caPub,
@@ -165,95 +166,154 @@ struct Served {
     var title: String
     var icon: Data?
     var token: String
+    var trace: InstallTrace = .server
+    var openTime: TimeInterval?
 }
 
-final class InstallServer {
+// Listener and background lifecycle run on main. Sessions and connections belong to queue.
+final class InstallServer: @unchecked Sendable {
     static let shared = InstallServer()
-    private var tls: NWListener?
-    private var plain: NWListener?
+    @MainActor private let tls = InstallListener()
+    @MainActor private let plain = InstallListener()
+    @MainActor private var preparing = false
     private let queue = DispatchQueue(label: "dev.murk.sayosign.server")
-    private var served: Served?
-    /// What iOS asked for during the last install, for Settings → Install log.
-    private var events: [String] = []
-    private var bytesSent: Int64 = 0
-
-    func note(_ s: String) {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        let line = f.string(from: Date()) + "  " + s
-        queue.async { self.events.append(line); if self.events.count > 60 { self.events.removeFirst() } }
-    }
-    func clearLog() { queue.sync { events = []; bytesSent = 0 } }
-    func logLines() -> [String] { queue.sync { events } }
+    private var sessions: [String: Served] = [:]
+    private var transfers: [ObjectIdentifier: String] = [:]
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
+    private var activity: [ObjectIdentifier: DispatchTime] = [:]
+    private var diagnostics: [ObjectIdentifier: InstallConnectionLog] = [:]
+    private var firstRequests: [String: Set<String>] = [:]
     private var port: UInt16 = 47616
     private var player: AVAudioPlayer?
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
-    var onIPAFinished: (() -> Void)?
+    private var owners = Set<String>()
+    private var backgroundGeneration = UUID()
 
-    var httpsBase: String { "https://localhost:\(port)" }
-    var httpBase: String { "http://127.0.0.1:\(port + 1)" }
+    @MainActor var httpsBase: String { queue.sync { "https://localhost:\(port)" } }
+    @MainActor var httpBase: String { queue.sync { "http://127.0.0.1:\(port + 1)" } }
 
-    func start(port: Int) throws {
-        let p = UInt16(clamping: port)
-        if tls != nil && plain != nil && p == self.port { return }
-        stop()
-        self.port = p
-        try LocalCA.ensure()
-        guard let ident = LocalCA.identity(), let secIdent = sec_identity_create(ident) else {
-            throw SayoError(L("Local certificate is missing, reset the installer in Settings"))
+    @MainActor
+    func start(port requested: Int, secure: Bool = true, verifyTrust: Bool = false, restart: Bool = false, trace: InstallTrace = .server) async throws {
+        guard (1...65534).contains(requested) else { throw URLError(.badURL) }
+        guard !preparing else { throw URLError(.resourceUnavailable) }
+        preparing = true
+        defer { preparing = false }
+        let p = UInt16(requested)
+        if queue.sync(execute: { port != p }) {
+            guard queue.sync(execute: { sessions.isEmpty }) else { throw URLError(.resourceUnavailable) }
+            plain.stop()
+            tls.stop()
+            queue.sync { port = p }
         }
-        let tlsOpts = NWProtocolTLS.Options()
-        sec_protocol_options_set_local_identity(tlsOpts.securityProtocolOptions, secIdent)
-        sec_protocol_options_set_min_tls_protocol_version(tlsOpts.securityProtocolOptions, .TLSv12)
-        let tp = NWParameters(tls: tlsOpts, tcp: NWProtocolTCP.Options())
-        tp.requiredInterfaceType = .loopback
-        tp.allowLocalEndpointReuse = true
-        let l1 = try NWListener(using: tp, on: NWEndpoint.Port(rawValue: p)!)
-        l1.newConnectionHandler = { [weak self] c in self?.accept(c) }
-        l1.start(queue: queue)
-        tls = l1
-        let pp = NWParameters.tcp
-        pp.requiredInterfaceType = .loopback
-        pp.allowLocalEndpointReuse = true
-        let l2 = try NWListener(using: pp, on: NWEndpoint.Port(rawValue: p + 1)!)
-        l2.newConnectionHandler = { [weak self] c in self?.accept(c) }
-        l2.start(queue: queue)
-        plain = l2
+        if restart { plain.stop() }
+        let accept: (NWConnection) -> Void = { c in self.queue.async { self.accept(c) } }
+        let base = httpBase
+        try await plain.prepare(port: p + 1, parameters: { .tcp }, log: { trace.note($0) }, accept: accept) {
+            (try? await Installer.ping(base, trace: trace)) == true
+        }
+        if secure {
+            try await tls.prepare(port: p, parameters: {
+                try LocalCA.ensure()
+                guard let ident = LocalCA.identity(), let secIdent = sec_identity_create(ident) else {
+                    throw SayoError(L("Local CA identity is missing"))
+                }
+                let options = NWProtocolTLS.Options()
+                sec_protocol_options_set_local_identity(options.securityProtocolOptions, secIdent)
+                sec_protocol_options_set_min_tls_protocol_version(options.securityProtocolOptions, .TLSv12)
+                return NWParameters(tls: options, tcp: NWProtocolTCP.Options())
+            }, log: { trace.note($0) }, accept: accept) {
+                guard verifyTrust else { return true }
+                do { return try await Installer.ping(self.httpsBase, trace: trace) }
+                catch let error as URLError where [.serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+                                                   .serverCertificateHasBadDate, .serverCertificateNotYetValid].contains(error.code) {
+                    trace.note("HTTPS certificate trust failed: \(error.code.rawValue)")
+                    throw InstallNeedsSetup()
+                } catch {
+                    return false
+                }
+            }
+        }
+        guard case .ready = plain.listener?.state else { throw URLError(.cannotConnectToHost) }
     }
 
-    /// Only the plain HTTP listener on 127.0.0.1: enough when the manifest comes from an
-    /// HTTPS manifest service, and needs no certificate or profile.
-    func startPlain(port: Int) throws {
-        let p = UInt16(clamping: port)
-        if plain != nil && p == self.port { return }
-        stop()
-        self.port = p
-        let pp = NWParameters.tcp
-        pp.requiredInterfaceType = .loopback
-        pp.allowLocalEndpointReuse = true
-        let l2 = try NWListener(using: pp, on: NWEndpoint.Port(rawValue: p + 1)!)
-        l2.newConnectionHandler = { [weak self] c in self?.accept(c) }
-        l2.start(queue: queue)
-        plain = l2
+    @MainActor
+    func resetCA() throws {
+        guard !preparing, queue.sync(execute: { sessions.isEmpty }) else { throw URLError(.resourceUnavailable) }
+        tls.stop()
+        LocalCA.reset()
     }
 
-    func stop() {
-        tls?.cancel()
-        plain?.cancel()
-        tls = nil
-        plain = nil
+    func serve(_ s: Served) {
+        queue.sync {
+            let superseded = sessions.values.filter { $0.ipa == s.ipa }.map(\.token)
+            sessions[s.token] = s
+            s.trace.note("Session registered · keep-alive requested")
+            keepAlive(true, owner: s.token)
+            for token in superseded { removeSession(token) }
+            expire(s.token, after: 600)
+        }
     }
 
-    func serve(_ s: Served) { queue.sync { served = s } }
+    func recordOpenTime(_ time: TimeInterval, token: String) {
+        queue.async { self.sessions[token]?.openTime = time }
+    }
+
+    func withdraw(_ token: String) { queue.async { self.removeSession(token) } }
+
+    private func removeSession(_ token: String) {
+        guard !transfers.values.contains(token), let session = sessions.removeValue(forKey: token) else { return }
+        firstRequests[token] = nil
+        session.trace.note("Session released · keep-alive released")
+        keepAlive(false, owner: token)
+    }
+
+    private func expire(_ token: String, after seconds: Int) {
+        sessions[token]?.trace.note("Cleanup scheduled in \(seconds) s")
+        queue.asyncAfter(deadline: .now() + .seconds(seconds)) { self.removeSession(token) }
+    }
 
     private func accept(_ c: NWConnection) {
+        let id = ObjectIdentifier(c)
+        let log = InstallConnectionLog()
+        diagnostics[id] = log
+        connections[id] = c
+        activity[id] = .now()
+        watch(c)
+        c.stateUpdateHandler = { [weak self, weak c] state in
+            guard let self, let c, self.connections[id] === c else { return }
+            log.note("Connection \(state)", since: log.opened)
+            switch state {
+            case .failed, .cancelled:
+                if case .failed(let error) = state { log.reason = "failed: \(error)" }
+                log.note("Closed · \(log.reason)", since: log.opened)
+                self.diagnostics[id] = nil
+                self.connections[id] = nil
+                self.activity[id] = nil
+                if let token = self.transfers.removeValue(forKey: id) {
+                    self.expire(token, after: 20)
+                }
+                c.cancel()
+            default: break
+            }
+        }
         c.start(queue: queue)
         receive(c, buffer: Data())
     }
 
+    private func watch(_ c: NWConnection) {
+        queue.asyncAfter(deadline: .now() + 30) { [weak c] in
+            guard let c, let last = self.activity[ObjectIdentifier(c)] else { return }
+            if last + 30 <= .now() {
+                self.diagnostics[ObjectIdentifier(c)]?.reason = "idle timeout"
+                c.cancel()
+            } else { self.watch(c) }
+        }
+    }
+
     private func receive(_ c: NWConnection, buffer: Data) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, err in
-            guard let self = self else { return }
+            guard let self, self.connections[ObjectIdentifier(c)] === c else { return }
+            self.activity[ObjectIdentifier(c)] = .now()
             var buf = buffer
             if let d = data { buf.append(d) }
             if let r = buf.range(of: Data("\r\n\r\n".utf8)) {
@@ -267,7 +327,10 @@ final class InstallServer {
                     return
                 }
             }
-            if done || err != nil || buf.count > (1 << 20) + 65536 { c.cancel(); return }
+            if done || err != nil || buf.count > (1 << 20) + 65536 {
+                self.diagnostics[ObjectIdentifier(c)]?.reason = err.map { "receive: \($0)" } ?? (done ? "peer EOF" : "request limit")
+                c.cancel(); return
+            }
             self.receive(c, buffer: buf)
         }
     }
@@ -277,17 +340,42 @@ final class InstallServer {
         if type.contains("mobileconfig") { h = h.replacingOccurrences(of: "\r\n\r\n", with: "\r\nContent-Disposition: attachment; filename=\"SayoSign.mobileconfig\"\r\n\r\n") }
         var out = Data(h.utf8)
         out.append(body)
-        c.send(content: out, completion: .contentProcessed { _ in if close { c.cancel() } })
+        let log = diagnostics[ObjectIdentifier(c)]
+        c.send(content: out, completion: .contentProcessed { error in
+            log?.response(status, error: error)
+            if close { c.cancel() }
+        })
     }
 
     private func handle(_ c: NWConnection, head: String, body: Data = Data()) {
         let first = head.components(separatedBy: "\r\n").first ?? ""
         let parts = first.split(separator: " ")
-        guard parts.count >= 2 else { c.cancel(); return }
+        guard parts.count >= 2 else {
+            diagnostics[ObjectIdentifier(c)]?.reason = "malformed request"
+            c.cancel(); return
+        }
         let method = String(parts[0])
+        let token = URLComponents(string: String(parts[1]))?.queryItems?.first { $0.name == "t" }?.value
+        let served = token.flatMap { sessions[$0] }
+        let httpBase = "http://127.0.0.1:\(port + 1)"
         var path = String(parts[1])
         if let q = path.firstIndex(of: "?") { path = String(path[..<q]) }
-        note("iOS → \(method) \(path)")
+        let log = diagnostics[ObjectIdentifier(c)]
+        log?.request = ProcessInfo.processInfo.systemUptime
+        let verb = ["GET", "HEAD", "POST"].contains(method) ? method : "OTHER"
+        log?.method = verb
+        if path == "/ping" {
+            log?.note("Internal /ping")
+        } else if ["/manifest.plist", "/icon.png", "/app.ipa"].contains(path) {
+            if let served {
+                log?.trace = served.trace
+                let first = path == "/app.ipa" && firstRequests[served.token, default: []].insert(verb).inserted
+                let source = served.trace === InstallTrace.server ? "Self-test" : "iOS"
+                log?.note("\(source) \(first ? "first " : "")\(verb) \(path)", since: first ? served.openTime : nil)
+            } else {
+                log?.note("\(verb) \(path) · missing or expired session")
+            }
+        } else { log?.note("Local \(verb)") }
         switch path {
         case "/udid.mobileconfig":
             respond(c, status: "200 OK", type: "application/x-apple-aspen-config", body: InstallServer.udidProfile(base: httpBase))
@@ -300,13 +388,13 @@ final class InstallServer {
                 if let v = piece.range(of: "[0-9A-Fa-f-]{20,50}(?=</string>)", options: .regularExpression) { udid = String(piece[v]) }
             }
             if let u = udid {
-                note("UDID received")
+                log?.note("UDID received")
                 let to = "\(httpBase)/udid/done?u=\(u)"
                 let h = "HTTP/1.1 301 Moved Permanently\r\nLocation: \(to)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                c.send(content: Data(h.utf8), completion: .contentProcessed { _ in c.cancel() })
+                c.send(content: Data(h.utf8), completion: .contentProcessed { error in log?.response("301", error: error); c.cancel() })
                 DispatchQueue.main.async { AppState.shared.handleOpen(URL(string: "sayosign://udid?value=\(u)")!) }
             } else {
-                note("UDID: no UDID in the profile reply")
+                log?.note("UDID: no UDID in the profile reply")
                 respond(c, status: "400 Bad Request", type: "text/plain", body: Data("no UDID".utf8))
             }
         case "/udid/done":
@@ -326,18 +414,20 @@ final class InstallServer {
             guard let s = served else { respond(c, status: "404 Not Found", type: "text/plain", body: Data()); return }
             respond(c, status: "200 OK", type: "text/xml", body: manifest(s))
         case "/icon.png":
-            if let d = served?.icon { respond(c, status: "200 OK", type: "image/png", body: d) }
+            guard let served else { respond(c, status: "404 Not Found", type: "text/plain", body: Data()); return }
+            if let d = served.icon { respond(c, status: "200 OK", type: "image/png", body: d) }
             else if let d = UIImage(named: "Logo")?.pngData() { respond(c, status: "200 OK", type: "image/png", body: d) }
             else { respond(c, status: "404 Not Found", type: "text/plain", body: Data()) }
         case "/app.ipa":
             guard let s = served else { respond(c, status: "404 Not Found", type: "text/plain", body: Data()); return }
-            streamFile(c, url: s.ipa, head: method == "HEAD")
+            streamFile(c, session: s, head: method == "HEAD")
         default:
             respond(c, status: "404 Not Found", type: "text/plain", body: Data())
         }
     }
 
     private func manifest(_ s: Served) -> Data {
+        let httpsBase = "https://localhost:\(port)"
         let dict: [String: Any] = ["items": [[
             "assets": [["kind": "software-package", "url": "\(httpsBase)/app.ipa?t=\(s.token)"],
                        ["kind": "display-image", "url": "\(httpsBase)/icon.png?t=\(s.token)"],
@@ -347,47 +437,85 @@ final class InstallServer {
         return (try? PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)) ?? Data()
     }
 
-    private func streamFile(_ c: NWConnection, url: URL, head: Bool) {
-        guard let h = try? FileHandle(forReadingFrom: url) else {
+    private func streamFile(_ c: NWConnection, session: Served, head: Bool) {
+        let log = diagnostics[ObjectIdentifier(c)]
+        let url = session.ipa
+        let h: FileHandle
+        do { h = try FileHandle(forReadingFrom: url) } catch {
+            log?.note("IPA open failed: \(InstallTrace.error(error))")
             respond(c, status: "404 Not Found", type: "text/plain", body: Data())
             return
         }
         let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
-        bytesSent = 0
-        note("IPA: sending \(size) bytes")
+        var bytesSent: Int64 = 0
+        var nextProgress = 10
         let header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(size)\r\nConnection: close\r\n\r\n"
-        c.send(content: Data(header.utf8), completion: .contentProcessed { _ in })
-        if head { try? h.close(); c.cancel(); return }
+        if head {
+            try? h.close()
+            c.send(content: Data(header.utf8), completion: .contentProcessed { error in
+                log?.response("200 headers", error: error)
+                c.cancel()
+            })
+            return
+        }
+        transfers[ObjectIdentifier(c)] = session.token
         func pump() {
-            let chunk = (try? h.read(upToCount: 1 << 18)) ?? Data()
+            guard self.connections[ObjectIdentifier(c)] === c else { try? h.close(); return }
+            let chunk: Data
+            do { chunk = try h.read(upToCount: 1 << 18) ?? Data() }
+            catch {
+                log?.reason = "IPA read failed: \(InstallTrace.error(error))"
+                log?.progress(bytesSent, size: size, stage: "read failed")
+                try? h.close(); c.cancel(); return
+            }
             if chunk.isEmpty {
-                note("IPA: all \(bytesSent) bytes sent")
                 try? h.close()
-                c.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
+                c.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { error in
+                    log?.reason = error.map { "final send: \($0)" } ?? (bytesSent == size ? "IPA sent" : "short read")
+                    log?.progress(bytesSent, size: size, stage: log?.reason ?? "EOF")
                     c.cancel()
-                    DispatchQueue.main.async { self?.onIPAFinished?() }
                 })
                 return
             }
+            let firstSend = bytesSent == 0 ? ProcessInfo.processInfo.systemUptime : nil
             c.send(content: chunk, completion: .contentProcessed { err in
                 if let err = err {
-                    self.note("IPA: stopped after \(self.bytesSent) bytes: \(err)")
+                    log?.reason = "IPA send failed: \(err)"
+                    log?.progress(bytesSent, size: size, stage: "interrupted")
                     try? h.close(); c.cancel(); return
                 }
-                self.bytesSent += Int64(chunk.count)
+                self.activity[ObjectIdentifier(c)] = .now()
+                if let firstSend, let log {
+                    let latency = (ProcessInfo.processInfo.systemUptime - log.request) * 1000
+                    log.note(String(format: "First IPA chunk sent · request to first chunk %.1f ms", latency), since: firstSend)
+                }
+                bytesSent += Int64(chunk.count)
+                if size > 0, bytesSent >= size / 10 * Int64(nextProgress), bytesSent < size {
+                    log?.progress(bytesSent, size: size, stage: "progress")
+                    nextProgress = (Int(Double(bytesSent) / Double(size) * 10) + 1) * 10
+                }
                 pump()
             })
         }
-        pump()
+        c.send(content: Data(header.utf8), completion: .contentProcessed { error in
+            log?.response("200 headers", error: error)
+            if error != nil { try? h.close(); c.cancel(); return }
+            log?.reason = "IPA transfer interrupted"
+            pump()
+        })
     }
 
-    func keepAlive(_ on: Bool) {
+    func keepAlive(_ on: Bool, owner: String) {
         DispatchQueue.main.async {
             if on {
+                self.owners.insert(owner)
                 if self.bgTask == .invalid {
+                    let generation = UUID()
+                    self.backgroundGeneration = generation
                     self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "install") { [weak self] in
-                        if let t = self?.bgTask { UIApplication.shared.endBackgroundTask(t) }
-                        self?.bgTask = .invalid
+                        guard let self, self.backgroundGeneration == generation, self.bgTask != .invalid else { return }
+                        UIApplication.shared.endBackgroundTask(self.bgTask)
+                        self.bgTask = .invalid
                     }
                 }
                 guard AppState.shared.settings.keepAliveAudio, self.player == nil else { return }
@@ -399,6 +527,7 @@ final class InstallServer {
                 p?.play()
                 self.player = p
             } else {
+                guard self.owners.remove(owner) != nil, self.owners.isEmpty else { return }
                 self.player?.stop()
                 self.player = nil
                 try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
@@ -436,14 +565,32 @@ final class InstallServer {
 }
 
 enum Installer {
+    @MainActor private static var pending = Set<String>()
     static func trusted(port: Int) async -> Bool {
-        guard let u = URL(string: "https://localhost:\(port)/ping") else { return false }
+        (try? await ping("https://localhost:\(port)")) == true
+    }
+
+    static func ping(_ base: String, trace: InstallTrace = .server) async throws -> Bool {
+        let name = base.hasPrefix("https:") ? "HTTPS" : "HTTP"
+        let started = ProcessInfo.processInfo.systemUptime
+        trace.note("Internal \(name) /ping start")
+        guard let u = URL(string: "\(base)/ping") else { return false }
         var r = URLRequest(url: u)
         r.timeoutInterval = 4
-        let s = URLSession(configuration: .ephemeral)
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 4
+        let s = URLSession(configuration: config)
         defer { s.invalidateAndCancel() }
-        guard let (d, resp) = try? await s.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
-        return String(decoding: d, as: UTF8.self) == "ok"
+        do {
+            let (d, resp) = try await s.data(for: r)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let ok = code == 200 && String(decoding: d, as: UTF8.self) == "ok"
+            trace.note("Internal \(name) /ping \(code) \(ok ? "OK" : "failed")", since: started)
+            return ok
+        } catch {
+            trace.note("Internal \(name) /ping failed: \(InstallTrace.error(error))", since: started)
+            throw error
+        }
     }
 
     static func bundleInfo(ipa: URL, fallbackID: String, fallbackVersion: String) -> (String, String) {
@@ -495,26 +642,27 @@ enum Installer {
         }
         let server = InstallServer.shared
         let service = manifestService(state)
-        if service != nil {
-            try server.startPlain(port: state.settings.serverPort)
-        } else {
-            try server.start(port: state.settings.serverPort)
-            if !(await trusted(port: state.settings.serverPort)) {
-                throw InstallNeedsSetup()
-            }
-        }
-        let token = UUID().uuidString.prefix(8)
+        guard pending.insert(app.bundleID).inserted else { return false }
+        defer { pending.remove(app.bundleID) }
+        let trace = InstallTrace()
+        trace.note("OTA start")
+        let token = UUID().uuidString
         var iconData: Data?
         if let lib = app.libraryID.flatMap({ id in state.library.first { $0.id == id } }), let img = state.icon(for: lib) {
             iconData = img.pngData()
         }
-        server.serve(Served(ipa: state.ipaURL(app), bundleID: app.bundleID, version: app.version, title: app.name,
-                            icon: iconData, token: String(token)))
-        server.keepAlive(true)
-        server.onIPAFinished = {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { server.keepAlive(false) }
+        let preparation = ProcessInfo.processInfo.systemUptime
+        do {
+            try await server.start(port: state.settings.serverPort, secure: service == nil, verifyTrust: true, trace: trace)
+            try Task.checkCancellation()
+            trace.note("Server prepared", since: preparation)
+        } catch {
+            trace.note("Server preparation failed: \(InstallTrace.error(error))", since: preparation)
+            throw error
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 600) { server.keepAlive(false) }
+        let served = Served(ipa: state.ipaURL(app), bundleID: app.bundleID, version: app.version, title: app.name,
+                            icon: iconData, token: token, trace: trace)
+        server.serve(served)
         var manifest = "\(server.httpsBase)/manifest.plist?t=\(token)"
         if let base = service {
             // The IPA comes straight from this iPhone over plain HTTP; the service only
@@ -528,11 +676,15 @@ enum Installer {
             while b.hasSuffix("/") { b.removeLast() }
             manifest = b + "/?" + query
         }
-        server.clearLog()
-        server.note(service != nil ? "Manifest from \(service!.host ?? "service"), IPA over \(server.httpBase)" : "Manifest from local HTTPS server")
+        trace.note("Manifest \(service == nil ? "local" : "remote") · no preflight")
         let enc = manifest.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?"))) ?? manifest
-        guard let u = URL(string: "itms-services://?action=download-manifest&url=\(enc)") else { return false }
-        await UIApplication.shared.open(u)
+        guard let u = URL(string: "itms-services://?action=download-manifest&url=\(enc)") else { trace.note("Invalid itms-services URL"); server.withdraw(token); throw URLError(.badURL) }
+        let openedAt = ProcessInfo.processInfo.systemUptime
+        server.recordOpenTime(openedAt, token: token)
+        trace.note("itms-services open")
+        let opened = await UIApplication.shared.open(u)
+        trace.note("itms-services open returned \(opened)", since: openedAt)
+        guard opened else { server.withdraw(token); throw URLError(.unsupportedURL) }
         return false
     }
 

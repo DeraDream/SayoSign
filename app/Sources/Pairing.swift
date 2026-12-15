@@ -83,7 +83,8 @@ final class PairingHost: NSObject, ObservableObject, NetServiceDelegate {
         state = L("Waiting for the iPhone…")
         // The user goes to Settings while pairing: keep SayoSign running in the background
         // and be allowed to show the PIN there as a notification.
-        InstallServer.shared.keepAlive(true)
+        let owner = UUID().uuidString
+        InstallServer.shared.keepAlive(true, owner: owner)
         let token = sayo_idev_cancel_new()
         cancel = token
         let ctx = Unmanaged.passRetained(self).toOpaque()
@@ -109,10 +110,10 @@ final class PairingHost: NSObject, ObservableObject, NetServiceDelegate {
             let message = String(cString: err)
             DispatchQueue.main.async {
                 Unmanaged<PairingHost>.fromOpaque(ctx).release()
+                InstallServer.shared.keepAlive(false, owner: owner)
                 guard let self = self else { return }
                 self.service?.stop()
                 self.service = nil
-                InstallServer.shared.keepAlive(false)
                 sayo_idev_cancel_free(token)
                 self.cancel = nil
                 self.running = false

@@ -5,7 +5,6 @@ struct SettingsView: View {
     @State private var setup = false
     @State private var confirmReset = false
     @State private var cacheSize: Int64 = 0
-    @State private var installLog: [String] = []
     @State private var pairing = false
     @State private var checking = false
     @State private var anisetteInfo: [(String, String)]?
@@ -330,48 +329,30 @@ struct SettingsView: View {
                             }
                             .padding(.vertical, 9)
                             DividerSoft()
+                            Button {
+                                Task {
+                                    do {
+                                        try await InstallServer.shared.start(port: state.settings.serverPort, secure: false, restart: true)
+                                        state.show(L("Local HTTP server restarted"))
+                                    } catch { state.show(error.localizedDescription) }
+                                }
+                            } label: {
+                                Label(L("Restart local HTTP server"), systemImage: "arrow.counterclockwise")
+                                    .font(SayoType.captionStrong)
+                            }
+                            .padding(.vertical, 9)
+                            DividerSoft()
                             Button(role: .destructive) {
                                 confirmReset = true
                             } label: {
-                                Label(L("Reset local installer"), systemImage: "arrow.counterclockwise")
+                                Label(L("Reset local CA"), systemImage: "trash")
                                     .font(SayoType.captionStrong)
                                     .foregroundColor(Theme.danger)
                             }
                             .padding(.vertical, 9)
                         }
 
-                        SettingsPanel(title: L("Install log"), symbol: "doc.text.magnifyingglass",
-                                      footer: L("What iOS requested during the last install. Send a screenshot if an install fails.")) {
-                            if installLog.isEmpty {
-                                Text(L("No install yet"))
-                                    .font(SayoType.caption)
-                                    .foregroundColor(Theme.textTertiary)
-                                    .padding(.vertical, 5)
-                            } else {
-                                ScrollView {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        ForEach(installLog.indices, id: \.self) { i in
-                                            Text(installLog[i])
-                                                .font(SayoType.monoSmall)
-                                                .foregroundColor(Theme.textSecondary)
-                                                .textSelection(.enabled)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                        }
-                                    }
-                                }
-                                .frame(maxHeight: 180)
-                                .padding(10)
-                                .background(RoundedRectangle(cornerRadius: Theme.Radius.xs, style: .continuous).fill(Theme.surfaceInset.opacity(0.6)))
-                            }
-                            Button {
-                                installLog = InstallServer.shared.logLines()
-                            } label: {
-                                Label(L("Refresh"), systemImage: "arrow.clockwise")
-                                    .font(SayoType.captionStrong)
-                                    .foregroundColor(Theme.coral)
-                            }
-                            .padding(.top, 4)
-                        }
+                        InstallLogPanel()
 
                         SettingsPanel(title: L("About"), symbol: "info.circle.fill") {
                             SettingsLinkRow(title: L("About & credits"),
@@ -405,17 +386,16 @@ struct SettingsView: View {
             .sheet(isPresented: $language) { LanguagePickerView().environmentObject(state) }
             .sheet(isPresented: $about) { AboutView().environmentObject(state) }
             .sheet(isPresented: $showUpdates) { UpdatesView() }
-            .confirmationDialog(L("Reset local installer?"), isPresented: $confirmReset, titleVisibility: .visible) {
+            .confirmationDialog(L("Delete the local CA and private key?"), isPresented: $confirmReset, titleVisibility: .visible) {
                 Button(L("Reset"), role: .destructive) {
-                    InstallServer.shared.stop()
-                    LocalCA.reset()
+                    do { try InstallServer.shared.resetCA() }
+                    catch { state.show(error.localizedDescription); return }
                     state.show(L("Local installer reset. Remove the old profile in Settings."))
                     Haptics.warning()
                 }
             }
             .onAppear {
                 cacheSize = AppState.folderSize(Paths.work)
-                installLog = InstallServer.shared.logLines()
             }
         }
         .navigationViewStyle(.stack)
@@ -510,6 +490,70 @@ struct SettingsView: View {
 }
 
 // MARK: - Settings building blocks
+
+private struct InstallLogPanel: View {
+    @ObservedObject private var log = InstallLog.shared
+    @EnvironmentObject private var state: AppState
+    @State private var selected = ""
+
+    var body: some View {
+        SettingsPanel(title: L("Install log"), symbol: "doc.text.magnifyingglass",
+                      footer: L("T: stage duration · Δ: since previous event · Σ: elapsed. iOS confirmation and final installation times are unavailable.")) {
+            if log.entries.isEmpty {
+                Text(L("No install yet"))
+                    .font(SayoType.caption)
+                    .foregroundColor(Theme.textTertiary)
+                    .padding(.vertical, 5)
+            } else {
+                HStack {
+                    Menu {
+                        Button(L("All")) { selected = "" }
+                        ForEach(log.sessions.reversed(), id: \.self) { session in
+                            Button(session) { selected = session }
+                        }
+                    } label: {
+                        Label(selected.isEmpty ? L("All") : selected, systemImage: "line.3.horizontal.decrease.circle")
+                    }
+                    Spacer()
+                    Button {
+                        let session = selected
+                        // Trace events already enqueued on main should be included in this copy.
+                        DispatchQueue.main.async {
+                            let snapshot = log.displayedEntries(session: session)
+                            guard let latest = snapshot.first else { return }
+                            UIPasteboard.general.string = snapshot.map(\.line).joined(separator: "\n")
+                            state.show(LF("Copied %d entries · latest %@", snapshot.count, String(latest.line.prefix(12))))
+                        }
+                    } label: {
+                        Label(L(selected.isEmpty ? "Copy all" : "Copy session"), systemImage: "doc.on.doc")
+                    }
+                    Button(role: .destructive) {
+                        selected = ""
+                        log.clear()
+                    } label: {
+                        Label(L("Clear"), systemImage: "trash")
+                    }
+                }
+                .font(SayoType.captionStrong)
+                .padding(.vertical, 5)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 5) {
+                        ForEach(log.displayedEntries(session: selected)) { entry in
+                            Text(entry.line)
+                                .font(SayoType.monoSmall)
+                                .foregroundColor(Theme.textSecondary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .frame(height: 220)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.xs).fill(Theme.surfaceInset.opacity(0.6)))
+            }
+        }
+    }
+}
 
 struct SettingsPanel<Content: View>: View {
     let title: String
@@ -1003,9 +1047,10 @@ struct InstallSetupView: View {
 
     func openProfile() async {
         do {
-            try InstallServer.shared.start(port: state.settings.serverPort)
-            InstallServer.shared.keepAlive(true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { InstallServer.shared.keepAlive(false) }
+            try await InstallServer.shared.start(port: state.settings.serverPort)
+            let owner = UUID().uuidString
+            InstallServer.shared.keepAlive(true, owner: owner)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { InstallServer.shared.keepAlive(false, owner: owner) }
             if let u = URL(string: "\(InstallServer.shared.httpBase)/ca.mobileconfig") {
                 await UIApplication.shared.open(u)
             }
@@ -1018,13 +1063,12 @@ struct InstallSetupView: View {
         checking = true
         defer { checking = false }
         do {
-            try InstallServer.shared.start(port: state.settings.serverPort)
+            try await InstallServer.shared.start(port: state.settings.serverPort)
             trusted = await Installer.trusted(port: state.settings.serverPort)
             error = nil
             if trusted { Haptics.success() }
         } catch {
             self.error = error.localizedDescription
         }
-        if trusted { InstallServer.shared.keepAlive(false) }
     }
 }

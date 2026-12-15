@@ -81,16 +81,19 @@ enum Diagnostics {
             let signed = try await state.performSign(app: app, cert: cert, options: opts, tweaks: tweaks) { _, _ in }
             log("signed in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s: \(signed.ipaFile) bundle=\(signed.bundleID) size=\(signed.size)")
 
-            try InstallServer.shared.start(port: state.settings.serverPort)
+            try await InstallServer.shared.start(port: state.settings.serverPort)
             log("server started on \(state.settings.serverPort)")
+            let token = UUID().uuidString
+            defer { InstallServer.shared.withdraw(token) }
             InstallServer.shared.serve(Served(ipa: state.ipaURL(signed), bundleID: signed.bundleID, version: signed.version,
-                                              title: signed.name, icon: nil, token: "selftest"))
+                                              title: signed.name, icon: nil, token: token))
             guard let caDER = try? Data(contentsOf: LocalCA.caFile), let ca = SecCertificateCreateWithData(nil, caDER as CFData) else {
                 throw SayoError("no local CA")
             }
             let session = URLSession(configuration: .ephemeral, delegate: PinnedTrust(anchor: ca), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
             for path in ["/ping", "/manifest.plist", "/app.ipa"] {
-                let u = URL(string: "https://localhost:\(state.settings.serverPort)\(path)")!
+                let u = URL(string: "https://localhost:\(state.settings.serverPort)\(path)?t=\(token)")!
                 do {
                     let (d, r) = try await session.data(from: u)
                     let code = (r as? HTTPURLResponse)?.statusCode ?? 0
