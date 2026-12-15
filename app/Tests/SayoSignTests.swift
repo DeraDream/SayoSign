@@ -1,8 +1,44 @@
 import XCTest
+import SwiftUI
 @testable import SayoSign
 
 @MainActor
 final class UpdateVersionTests: XCTestCase {
+    func testSourceActions() {
+        XCTAssertEqual(SourceAction.resolve(local: nil, remote: "1.0"), .get)
+        XCTAssertEqual(SourceAction.resolve(local: "1.9", remote: "1.10"), .update)
+        XCTAssertEqual(SourceAction.resolve(local: "1.4.2", remote: "v1.4.2"), .redownload)
+        XCTAssertEqual(SourceAction.resolve(local: "1.4.2", remote: "1.4.1"), .downgrade)
+        XCTAssertTrue(SourceAction.resolve(local: "2", remote: "1").requiresConfirmation)
+        XCTAssertTrue(SourceAction.resolve(local: "1", remote: "").requiresConfirmation)
+        XCTAssertTrue(SourceAction.resolve(local: "1", remote: "1-beta").requiresConfirmation)
+        XCTAssertFalse(SourceAction.resolve(local: "2.0", remote: "2").requiresConfirmation)
+    }
+
+    func testSourceCellHeightStaysConstant() {
+        let state = AppState()
+        let repo = RepoApp(sourceID: UUID(), name: "Example", bundleID: "dev.test.cell",
+                           developer: "Example", subtitle: "", description: "", iconURL: "",
+                           version: "1.0", date: "", downloadURL: "https://example.com/test.ipa",
+                           size: 1000, screenshots: [])
+        func height(_ task: DownloadTask?) -> CGFloat {
+            state.downloads = [task].compactMap { $0 }
+            let row = UIHostingController(rootView: RepoAppRow(app: repo).environmentObject(state))
+            return row.sizeThatFits(in: CGSize(width: 330, height: 600)).height
+        }
+        let normal = height(nil)
+        XCTAssertGreaterThan(normal, 70)
+        var task = DownloadTask(name: repo.name, bundleID: repo.bundleID)
+        XCTAssertEqual(height(task), normal)
+        task.expected = 1000
+        task.received = 460
+        task.progress = 0.46
+        XCTAssertEqual(height(task), normal)
+        task.importing = true
+        XCTAssertEqual(height(task), normal)
+        XCTAssertEqual(height(nil), normal)
+    }
+
     func testNormalizesReleaseTags() {
         XCTAssertEqual(UpdateStore.normalizedVersion("V1.2.1"), "1.2.1")
         XCTAssertEqual(UpdateStore.normalizedVersion("v1.3.0"), "1.3.0")
@@ -131,6 +167,43 @@ final class IPAImportTests: XCTestCase {
         if let imported = state.library.first(where: { $0.bundleID == bundleID }) {
             state.deleteLibrary(imported)
         }
+    }
+
+    func testSourceReplacementProtectsOriginal() async throws {
+        let state = AppState()
+        let bundle = "dev.sayosign.test." + UUID().uuidString.lowercased()
+        let first = try makeIPA(displayName: "First", bundleID: bundle)
+        let next = try makeIPA(displayName: "Next", bundleID: bundle)
+        await state.importIPA(first)
+        let old = try XCTUnwrap(state.localApp(bundle))
+        defer { if let app = state.localApp(bundle) { state.deleteLibrary(app) } }
+        var repo = RepoApp(sourceID: UUID(), name: "Fixture", bundleID: bundle, developer: "",
+                           subtitle: "", description: "", iconURL: "", version: "10.0", date: "",
+                           downloadURL: "https://example.com/test.ipa", size: 0, screenshots: [])
+        let active = DownloadTask(name: repo.name, url: URL(string: repo.downloadURL), bundleID: bundle)
+        var other = repo
+        other.downloadURL += "?mirror"
+        XCTAssertTrue(active.matches(other))
+        XCTAssertFalse(active.determinate)
+        XCTAssertTrue(DownloadTask(name: "Test", importing: true).determinate)
+        state.sources.append(RepoSource(id: repo.sourceID, url: "", name: "Fixture", apps: [repo]))
+        XCTAssertEqual(state.libraryUpdates[bundle], repo)
+        state.sources.removeLast()
+        for invalid in [repo, { var wrong = repo; wrong.bundleID += ".wrong"; return wrong }()] {
+            do {
+                try await state.unpack(next, source: "test", taskID: UUID(), repo: invalid)
+                XCTFail("A mismatched download must not replace a local app")
+            } catch {
+                XCTAssertEqual(state.localApp(bundle)?.id, old.id)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: state.appURL(old).path))
+            }
+        }
+        repo.version = old.version
+        try await state.unpack(next, source: "test", taskID: UUID(), repo: repo)
+        XCTAssertEqual(state.localApp(bundle)?.name, "Next")
+        XCTAssertEqual(state.localApp(bundle)?.repoID, repo.sourceID)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: state.appURL(old).path))
+        XCTAssertEqual(state.library.filter { $0.bundleID == bundle }.count, 1)
     }
 
     private func makeIPA(displayName: String, bundleID: String) throws -> URL {

@@ -19,6 +19,7 @@ struct LibraryApp: Codable, Identifiable, Hashable {
     var size: Int64
     var added: Date
     var source: String
+    var repoID: UUID? = nil
     var appFolder: String
     var hasPlugins: Bool
     var encrypted: Bool
@@ -137,9 +138,46 @@ struct AppSettings: Codable, Equatable {
     }
 }
 
+enum SourceAction: String {
+    case get = "Get", update = "Update", redownload = "Download again", downgrade = "Downgrade", unknown = "Replace"
+    var requiresConfirmation: Bool { self == .downgrade || self == .unknown }
+
+    @MainActor static func resolve(local: String?, remote: String) -> Self {
+        guard let local else { return .get }
+        let a = UpdateStore.normalizedVersion(local)
+        let b = UpdateStore.normalizedVersion(remote)
+        if !a.isEmpty && a == b { return .redownload }
+        // Do not silently overwrite a release with an uncomparable version or a prerelease.
+        guard [a, b].allSatisfy({ value in
+            !value.isEmpty && value.components(separatedBy: ".").allSatisfy { Int($0) != nil && $0.allSatisfy(\.isNumber) }
+        }) else { return .unknown }
+        switch UpdateStore.compareVersions(b, a) {
+        case 1: return .update
+        case -1: return .downgrade
+        default: return .redownload
+        }
+    }
+}
+
 struct DownloadTask: Identifiable, Hashable {
-    var id = UUID()
-    var name: String
-    var progress: Double
-    var status: String
+    let id = UUID()
+    let name: String
+    var url: URL?
+    var bundleID = ""
+    var importing = false
+    var progress: Double = 0
+    var received: Int64 = 0
+    var expected: Int64 = 0
+
+    var status: String { importing ? L("Importing") : L("Downloading") }
+    var determinate: Bool { importing || expected > 0 }
+    var percentage: String { "\(Int(progress * 100))%" }
+    var byteCount: String {
+        expected > 0 ? "\(formatSize(received)) / \(formatSize(expected))" : formatSize(received)
+    }
+
+    func matches(_ app: RepoApp) -> Bool {
+        (!bundleID.isEmpty && bundleID.caseInsensitiveCompare(app.bundleID) == .orderedSame)
+            || url?.absoluteString == app.downloadURL
+    }
 }

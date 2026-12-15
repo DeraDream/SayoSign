@@ -490,3 +490,12 @@
 "Apple ID signing settings" = "Apple ID signing settings";
 "OTA installation settings" = "OTA installation settings";
 "Pairing settings" = "Pairing settings";
+
+"Update" = "Update";
+"Download again" = "Download again";
+"Downgrade" = "Downgrade";
+"Replace" = "Replace";
+"Replace the imported IPA?" = "Replace the imported IPA?";
+"The IPA bundle ID does not match the source." = "The IPA bundle ID does not match the source.";
+"The IPA version does not match the source." = "The IPA version does not match the source.";
+"Replacement was not confirmed. The original app was kept." = "Replacement was not confirmed. The original app was kept.";

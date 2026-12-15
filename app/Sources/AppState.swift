@@ -42,9 +42,19 @@ final class AppState: ObservableObject {
     @Published var library: [LibraryApp] = []
     @Published var signed: [SignedApp] = []
     @Published var certificates: [StoredCertificate] = []
-    @Published var sources: [RepoSource] = []
+    @Published var sources: [RepoSource] = [] {
+        didSet {
+            let apps = sources.flatMap(\.apps)
+            sourceApps = Dictionary(grouping: apps.filter { !$0.bundleID.isEmpty }) {
+                $0.bundleID.lowercased()
+            }
+            if !failedDownloads.isEmpty { failedDownloads.formIntersection(apps.map(\.id)) }
+        }
+    }
+    private var sourceApps: [String: [RepoApp]] = [:]
     @Published var settings = AppSettings() { didSet { if settings != oldValue { save() } } }
     @Published var downloads: [DownloadTask] = []
+    @Published private(set) var failedDownloads = Set<String>()
     @Published var toast: String?
     @Published var busy: String?
     @Published var pendingSign: LibraryApp?
@@ -70,10 +80,12 @@ final class AppState: ObservableObject {
 
     func save() {
         if loading { return }
-        let s = PersistedState(library: library, signed: signed, certificates: certificates, sources: sources, settings: settings)
-        if let data = try? JSONEncoder().encode(s) {
-            try? data.write(to: Paths.stateFile, options: .atomic)
-        }
+        try? persist(library)
+    }
+
+    private func persist(_ apps: [LibraryApp]) throws {
+        let s = PersistedState(library: apps, signed: signed, certificates: certificates, sources: sources, settings: settings)
+        try JSONEncoder().encode(s).write(to: Paths.stateFile, options: .atomic)
     }
 
     func show(_ message: String) {
@@ -152,41 +164,62 @@ final class AppState: ObservableObject {
     func importIPA(_ url: URL, source: String = "file") async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let id = UUID()
-        let dest = Paths.library.appendingPathComponent(id.uuidString, isDirectory: true)
-        let task = DownloadTask(name: url.lastPathComponent, progress: 0, status: L("Importing"))
+        let task = DownloadTask(name: url.lastPathComponent, importing: true)
         downloads.append(task)
         defer { downloads.removeAll { $0.id == task.id } }
+        do { try await unpack(url, source: source, taskID: task.id) }
+        catch { show(LF("Could not import this IPA. %@", error.localizedDescription)) }
+    }
+
+    func unpack(_ url: URL, source: String, taskID: UUID, repo: RepoApp? = nil,
+                        confirmedID: UUID? = nil) async throws {
+        let id = UUID()
+        let dest = Paths.library.appendingPathComponent(id.uuidString, isDirectory: true)
         do {
-            let taskID = task.id
-            let app: LibraryApp = try await Task.detached(priority: .userInitiated) {
+            var app: LibraryApp = try await Task.detached(priority: .userInitiated) {
                 try SayoCore.unzip(url, to: dest) { f in
                     Task { @MainActor [weak self] in
                         guard let self, let i = self.downloads.firstIndex(where: { $0.id == taskID }) else { return }
-                        self.downloads[i].progress = f
+                        let value = min(1, max(0, f))
+                        if value == 1 || value - self.downloads[i].progress >= 0.01 { self.downloads[i].progress = value }
                     }
                 }
-                return try AppState.describe(dir: dest, id: id, source: source)
+                return try AppState.describe(dir: dest, id: id, source: source, validateDownload: repo != nil)
             }.value
 
-            // Importing the same bundle twice replaces the previous copy instead
-            // of leaving a duplicate row pointing at stale files.
-            if !app.bundleID.isEmpty,
-               let existing = library.first(where: { $0.bundleID == app.bundleID }) {
-                guard !processing.contains(existing.id) else { throw SayoError(L("File is in use")) }
-                try Paths.fm.removeItem(at: Paths.library.appendingPathComponent(existing.id.uuidString))
-                library.removeAll { $0.id == existing.id }
+            app.repoID = repo?.sourceID
+            let existing = localApp(app.bundleID)
+            if let repo {
+                guard repo.bundleID.isEmpty || repo.bundleID.caseInsensitiveCompare(app.bundleID) == .orderedSame else {
+                    throw SayoError(L("The IPA bundle ID does not match the source."))
+                }
+                guard repo.version.isEmpty || SourceAction.resolve(local: repo.version, remote: app.version) == .redownload else {
+                    throw SayoError(L("The IPA version does not match the source."))
+                }
+                if let existing {
+                    let actual = SourceAction.resolve(local: existing.version, remote: app.version)
+                    guard !repo.bundleID.isEmpty, !actual.requiresConfirmation || confirmedID == existing.id else {
+                        throw SayoError(L("Replacement was not confirmed. The original app was kept."))
+                    }
+                }
             }
-            library.insert(app, at: 0)
-            save()
+            if let existing, processing.contains(existing.id) { throw SayoError(L("File is in use")) }
+
+            // Commit the new index before removing the old directory. A failed write leaves the old app intact.
+            let next = [app] + library.filter { $0.id != existing?.id }
+            try persist(next)
+            library = next
+            if let existing {
+                try? Paths.fm.removeItem(at: Paths.library.appendingPathComponent(existing.id.uuidString))
+            }
             show(LF("Imported %@", app.name))
         } catch {
             try? Paths.fm.removeItem(at: dest)
-            show(LF("Could not import this IPA. %@", error.localizedDescription))
+            throw error
         }
     }
 
-    nonisolated static func describe(dir: URL, id: UUID, source: String) throws -> LibraryApp {
+    nonisolated static func describe(dir: URL, id: UUID, source: String, validateDownload: Bool = false) throws -> LibraryApp {
         let fm = FileManager.default
         let payload = dir.appendingPathComponent("Payload")
         guard let appName = (try? fm.contentsOfDirectory(atPath: payload.path))?.first(where: { $0.hasSuffix(".app") }) else {
@@ -194,6 +227,14 @@ final class AppState: ObservableObject {
         }
         let appDir = payload.appendingPathComponent(appName)
         let info = NSDictionary(contentsOf: appDir.appendingPathComponent("Info.plist")) as? [String: Any] ?? [:]
+        if validateDownload {
+            guard let bundle = info["CFBundleIdentifier"] as? String, !bundle.isEmpty,
+                  let version = info["CFBundleShortVersionString"] as? String, !version.isEmpty,
+                  let executable = info["CFBundleExecutable"] as? String, !executable.isEmpty,
+                  !executable.contains("/"), executable != ".", executable != "..",
+                  (try? appDir.appendingPathComponent(executable).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+            else { throw SayoError(L("This file is not a valid IPA")) }
+        }
         let name = (info["CFBundleDisplayName"] as? String) ?? (info["CFBundleName"] as? String) ?? appName.replacingOccurrences(of: ".app", with: "")
         let size = folderSize(dir)
         let plugins = fm.fileExists(atPath: appDir.appendingPathComponent("PlugIns").path)
@@ -303,26 +344,57 @@ final class AppState: ObservableObject {
         return true
     }
 
-    func download(_ url: URL, name: String) async {
-        let task = DownloadTask(name: name, progress: 0, status: L("Downloading"))
+    var libraryUpdates: [String: RepoApp] {
+        var updates: [String: RepoApp] = [:]
+        for local in library {
+            let key = local.bundleID.lowercased()
+            let candidates = sourceApps[key] ?? []
+            let matching = candidates.filter { $0.sourceID == local.repoID }
+            let choices = matching.isEmpty ? candidates : matching
+            updates[key] = choices.filter {
+                SourceAction.resolve(local: local.version, remote: $0.version) == .update
+            }.max { UpdateStore.compareVersions($0.version, $1.version) < 0 }
+        }
+        return updates
+    }
+
+    func localApp(_ bundleID: String) -> LibraryApp? {
+        guard !bundleID.isEmpty else { return nil }
+        return library.first { $0.bundleID.caseInsensitiveCompare(bundleID) == .orderedSame }
+    }
+
+    func download(_ url: URL, name: String, repo: RepoApp? = nil, confirmedID: UUID? = nil) async {
+        guard !downloads.contains(where: { $0.url == url }) else { return }
+        if let repo {
+            guard !downloads.contains(where: { $0.matches(repo) }) else { return }
+            if let local = localApp(repo.bundleID),
+               SourceAction.resolve(local: local.version, remote: repo.version).requiresConfirmation,
+               confirmedID != local.id { return }
+            failedDownloads.remove(repo.id)
+        }
+        let task = DownloadTask(name: name, url: url, bundleID: repo?.bundleID ?? "")
         downloads.append(task)
-        let tid = task.id
+        defer { downloads.removeAll { $0.id == task.id } }
         do {
-            let file = try await Downloader.download(url) { f in
+            let file = try await Downloader.download(url) { [weak self] received, expected in
                 Task { @MainActor in
-                    if let i = AppState.shared.downloads.firstIndex(where: { $0.id == tid }) {
-                        AppState.shared.downloads[i].progress = f
-                    }
+                    guard let self, let i = self.downloads.firstIndex(where: { $0.id == task.id }),
+                          !self.downloads[i].importing, received >= self.downloads[i].received else { return }
+                    var current = self.downloads[i]
+                    current.received = received
+                    current.expected = expected
+                    current.progress = expected > 0 ? min(1, Double(received) / Double(expected)) : 0
+                    self.downloads[i] = current
                 }
             }
-            downloads.removeAll { $0.id == tid }
-            let ext = url.pathExtension.lowercased()
-            let renamed = file.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + "." + (ext == "tipa" ? "tipa" : "ipa"))
-            try? Paths.fm.moveItem(at: file, to: renamed)
-            await importIPA(renamed, source: url.host ?? "web")
-            try? Paths.fm.removeItem(at: renamed)
+            defer { try? Paths.fm.removeItem(at: file) }
+            guard let i = downloads.firstIndex(where: { $0.id == task.id }) else { return }
+            var importing = task
+            importing.importing = true
+            downloads[i] = importing
+            try await unpack(file, source: url.host ?? "web", taskID: task.id, repo: repo, confirmedID: confirmedID)
         } catch {
-            downloads.removeAll { $0.id == tid }
+            if let repo { failedDownloads.insert(repo.id) }
             show(error.localizedDescription)
         }
     }

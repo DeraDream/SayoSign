@@ -76,27 +76,31 @@ final class IconCache {
 
 final class Downloader: NSObject, URLSessionDownloadDelegate {
     private var continuation: CheckedContinuation<URL, Error>?
-    private let progress: (Double) -> Void
+    private let progress: (Int64, Int64) -> Void
+    private var lastReport: TimeInterval = 0
     private var session: URLSession!
 
-    private init(progress: @escaping (Double) -> Void) {
+    private init(progress: @escaping (Int64, Int64) -> Void) {
         self.progress = progress
         super.init()
         session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
     }
 
-    static func download(_ url: URL, progress: @escaping (Double) -> Void) async throws -> URL {
+    static func download(_ url: URL, progress: @escaping (Int64, Int64) -> Void) async throws -> URL {
         let d = Downloader(progress: progress)
         return try await withCheckedThrowingContinuation { c in
             d.continuation = c
-            var req = URLRequest(url: url)
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
             req.setValue("SayoSign/1.0", forHTTPHeaderField: "User-Agent")
             d.session.downloadTask(with: req).resume()
         }
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        if totalBytesExpectedToWrite > 0 { progress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)) }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastReport >= 0.1 || totalBytesWritten == totalBytesExpectedToWrite else { return }
+        lastReport = now
+        progress(totalBytesWritten, totalBytesExpectedToWrite)
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {

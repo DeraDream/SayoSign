@@ -571,3 +571,12 @@
 "Apple ID signing settings" = "Apple ID 签名设置";
 "OTA installation settings" = "OTA 安装设置";
 "Pairing settings" = "配对安装设置";
+
+"Update" = "更新";
+"Download again" = "重新下载";
+"Downgrade" = "降级";
+"Replace" = "替换";
+"Replace the imported IPA?" = "确定要覆盖已导入的 IPA 吗？";
+"The IPA bundle ID does not match the source." = "IPA 包名与软件源不一致。";
+"The IPA version does not match the source." = "IPA 版本与软件源不一致。";
+"Replacement was not confirmed. The original app was kept." = "未确认覆盖，已保留原应用。";

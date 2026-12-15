@@ -490,3 +490,12 @@
 "Apple ID signing settings" = "Подпись с Apple ID";
 "OTA installation settings" = "Установка по OTA";
 "Pairing settings" = "Настройки сопряжения";
+
+"Update" = "Обновить";
+"Download again" = "Скачать снова";
+"Downgrade" = "Откатить";
+"Replace" = "Заменить";
+"Replace the imported IPA?" = "Заменить импортированный IPA?";
+"The IPA bundle ID does not match the source." = "Идентификатор IPA не совпадает с данными источника.";
+"The IPA version does not match the source." = "Версия IPA не совпадает с данными источника.";
+"Replacement was not confirmed. The original app was kept." = "Замена не подтверждена. Исходное приложение сохранено.";

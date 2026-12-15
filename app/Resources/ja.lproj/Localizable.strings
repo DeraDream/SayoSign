@@ -490,3 +490,12 @@
 "Apple ID signing settings" = "Apple ID 署名設定";
 "OTA installation settings" = "OTA インストール設定";
 "Pairing settings" = "ペアリング設定";
+
+"Update" = "更新";
+"Download again" = "再ダウンロード";
+"Downgrade" = "ダウングレード";
+"Replace" = "置換";
+"Replace the imported IPA?" = "読み込んだ IPA を置き換えますか？";
+"The IPA bundle ID does not match the source." = "IPA のバンドル ID がソースと一致しません。";
+"The IPA version does not match the source." = "IPA のバージョンがソースと一致しません。";
+"Replacement was not confirmed. The original app was kept." = "置換が確認されなかったため、元のアプリを保持しました。";

@@ -490,3 +490,12 @@
 "Apple ID signing settings" = "Apple ID 簽署設定";
 "OTA installation settings" = "OTA 安裝設定";
 "Pairing settings" = "配對安裝設定";
+
+"Update" = "更新";
+"Download again" = "重新下載";
+"Downgrade" = "降級";
+"Replace" = "取代";
+"Replace the imported IPA?" = "確定要取代已匯入的 IPA 嗎？";
+"The IPA bundle ID does not match the source." = "IPA 識別碼與軟體源不符。";
+"The IPA version does not match the source." = "IPA 版本與軟體源不符。";
+"Replacement was not confirmed. The original app was kept." = "未確認取代，已保留原應用程式。";

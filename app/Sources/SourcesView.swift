@@ -190,10 +190,7 @@ struct SourcesView: View {
 
             LazyVStack(spacing: 10) {
                 ForEach(allApps) { app in
-                    NavigationLink(destination: RepoAppDetail(app: app)) {
-                        RepoAppRow(app: app)
-                    }
-                    .buttonStyle(PressableStyle())
+                    RepoAppRow(app: app)
                 }
             }
         }
@@ -243,36 +240,40 @@ struct RepoAppRow: View {
     let app: RepoApp
 
     var body: some View {
-        HStack(spacing: 13) {
-            AppIconView(image: nil, url: app.iconURL, size: 56)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(app.name)
-                    .font(.system(.headline, design: .rounded).weight(.semibold))
-                    .foregroundColor(Theme.textPrimary)
-                    .lineLimit(1)
-                Text(app.subtitle.isEmpty ? app.developer : app.subtitle)
-                    .font(SayoType.micro)
-                    .foregroundColor(Theme.textTertiary)
-                    .lineLimit(1)
-                HStack(spacing: 5) {
-                    if !app.version.isEmpty { Pill(text: "v" + app.version) }
-                    if app.size > 0 { Pill(text: formatSize(app.size), color: Theme.textSecondary) }
-                }
+        let task = state.downloads.first { $0.matches(app) }
+        return HStack(spacing: 10) {
+            NavigationLink(destination: RepoAppDetail(app: app)) {
+                HStack(spacing: 13) {
+                    AppIconView(image: nil, url: app.iconURL, size: 56)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(app.name)
+                            .font(.system(.headline, design: .rounded).weight(.semibold))
+                            .foregroundColor(Theme.textPrimary)
+                            .lineLimit(1)
+                        Text(task?.status ?? (app.subtitle.isEmpty ? app.developer : app.subtitle))
+                            .font(SayoType.micro)
+                            .foregroundColor(Theme.textTertiary)
+                            .lineLimit(1)
+                        HStack(spacing: 5) {
+                            if !app.version.isEmpty { Pill(text: "v" + app.version) }
+                            if app.size > 0 { Pill(text: formatSize(app.size), color: Theme.textSecondary) }
+                            if app.version.isEmpty && app.size <= 0 { Pill(text: "0").hidden() }
+                        }
+                        .opacity(task?.importing == false ? 0 : 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .leading) {
+                            if let task, !task.importing {
+                                Text(task.byteCount).font(SayoType.micro).monospacedDigit()
+                                    .foregroundColor(Theme.textSecondary).lineLimit(1).minimumScaleFactor(0.7)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }.contentShape(Rectangle())
             }
-            Spacer(minLength: 4)
-            Button {
-                Haptics.medium()
-                if let u = URL(string: app.downloadURL) {
-                    Task { await state.download(u, name: app.name) }
-                    state.show(LF("Downloading %@", app.name))
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 12, weight: .semibold))
-                    Text(L("Get"))
-                }
-            }
-            .buttonStyle(SmallButtonStyle())
+            .buttonStyle(PressableStyle())
+            SourceDownloadButton(app: app)
+                .frame(width: 88, height: 56)
         }
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,6 +283,85 @@ struct RepoAppRow: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
                 .shadow(color: Color.black.opacity(0.03), radius: 12, y: 5)
         )
+    }
+}
+
+struct SourceDownloadButton: View {
+    @EnvironmentObject private var state: AppState
+    let app: RepoApp
+    var detail = false
+    @State private var confirmation: LibraryApp?
+
+    var body: some View {
+        let local = state.localApp(app.bundleID)
+        let action = SourceAction.resolve(local: local?.version, remote: app.version)
+        let title = L(state.failedDownloads.contains(app.id) ? "Retry" : action.rawValue)
+        Group {
+            if let task = state.downloads.first(where: { $0.matches(app) }) {
+                if detail {
+                    VStack(spacing: 8) {
+                        Text(task.status + (task.determinate ? " · " + task.percentage : ""))
+                            .font(SayoType.bodyStrong)
+                        ProgressView(value: task.determinate ? task.progress : nil)
+                            .progressViewStyle(.linear).tint(Theme.coral)
+                        if !task.importing { Text(task.byteCount).font(SayoType.caption) }
+                    }
+                    .monospacedDigit().foregroundColor(Theme.textPrimary)
+                } else {
+                    VStack(spacing: 3) {
+                        if task.determinate {
+                            ProgressRing(progress: task.progress, lineWidth: 3, size: 30)
+                            Text(task.percentage).font(SayoType.micro).monospacedDigit()
+                        } else {
+                            ProgressView().tint(Theme.coral)
+                        }
+                    }
+                    .foregroundColor(Theme.coral)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(task.status)
+                    .accessibilityValue(task.determinate ? task.percentage : task.byteCount)
+                }
+            } else {
+                Button {
+                    Haptics.medium()
+                    if action.requiresConfirmation { confirmation = local }
+                    else { start() }
+                } label: {
+                    if detail {
+                        Label(title, systemImage: "arrow.down.circle.fill")
+                    } else {
+                        Text(title).lineLimit(1).minimumScaleFactor(0.64)
+                    }
+                }
+                .buttonStyle(DownloadButtonStyle(detail: detail))
+                .accessibilityIdentifier("source.action." + app.bundleID)
+            }
+        }
+        .confirmationDialog(L("Replace the imported IPA?"), isPresented: Binding(
+            get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
+        ), titleVisibility: .visible, presenting: confirmation) { old in
+            Button(L(action.rawValue), role: .destructive) { start(confirmedID: old.id) }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: { old in
+            Text(old.name + " · " + old.version + " → " + (app.version.isEmpty ? L("Unknown") : app.version))
+        }
+    }
+
+    private func start(confirmedID: UUID? = nil) {
+        guard let url = URL(string: app.downloadURL), let scheme = url.scheme?.lowercased(),
+              ["https", "http"].contains(scheme), url.host != nil else {
+            state.show(L("Invalid URL"))
+            return
+        }
+        Task { await state.download(url, name: app.name, repo: app, confirmedID: confirmedID) }
+    }
+}
+
+private struct DownloadButtonStyle: ButtonStyle {
+    let detail: Bool
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if detail { PrimaryButtonStyle(fullWidth: false).makeBody(configuration: configuration) }
+        else { SmallButtonStyle().makeBody(configuration: configuration) }
     }
 }
 
@@ -328,19 +408,7 @@ struct RepoAppDetail: View {
                     .foregroundColor(Theme.textSecondary)
                     .multilineTextAlignment(.center)
             }
-            Button {
-                Haptics.medium()
-                if let u = URL(string: app.downloadURL) {
-                    Task { await state.download(u, name: app.name) }
-                    state.tab = 0
-                }
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "arrow.down.circle.fill")
-                    Text(L("Get"))
-                }
-            }
-            .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+            SourceDownloadButton(app: app, detail: true)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)

@@ -490,3 +490,12 @@
 "Apple ID signing settings" = "Apple ID ile imzalama";
 "OTA installation settings" = "OTA yükleme ayarları";
 "Pairing settings" = "Eşleme ayarları";
+
+"Update" = "Güncelle";
+"Download again" = "Yeniden indir";
+"Downgrade" = "Sürüm düşür";
+"Replace" = "Değiştir";
+"Replace the imported IPA?" = "İçe aktarılan IPA değiştirilsin mi?";
+"The IPA bundle ID does not match the source." = "IPA paket kimliği kaynakla eşleşmiyor.";
+"The IPA version does not match the source." = "IPA sürümü kaynakla eşleşmiyor.";
+"Replacement was not confirmed. The original app was kept." = "Değişiklik onaylanmadı. Mevcut uygulama korundu.";

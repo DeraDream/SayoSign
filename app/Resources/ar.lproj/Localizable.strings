@@ -490,3 +490,12 @@
 "Apple ID signing settings" = "إعدادات التوقيع باستخدام Apple ID";
 "OTA installation settings" = "إعدادات التثبيت عبر OTA";
 "Pairing settings" = "إعدادات الاقتران";
+
+"Update" = "تحديث";
+"Download again" = "إعادة التنزيل";
+"Downgrade" = "إصدار أقدم";
+"Replace" = "استبدال";
+"Replace the imported IPA?" = "هل تريد استبدال ملف IPA المستورد؟";
+"The IPA bundle ID does not match the source." = "معرّف حزمة IPA لا يطابق المصدر.";
+"The IPA version does not match the source." = "إصدار IPA لا يطابق المصدر.";
+"Replacement was not confirmed. The original app was kept." = "لم يتم تأكيد الاستبدال. تم الاحتفاظ بالتطبيق الأصلي.";

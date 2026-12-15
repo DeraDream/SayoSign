@@ -301,6 +301,7 @@ struct LibraryView: View {
     private var librarySection: some View {
         let imported = filteredLibrary
         let signed = filteredSigned
+        let updates = state.libraryUpdates
         return VStack(spacing: 12) {
             Text(L("Library"))
                 .font(SayoType.display)
@@ -327,7 +328,7 @@ struct LibraryView: View {
                     EmptyState(title: L("Nothing found"), subtitle: L("Try another search."), symbol: "magnifyingglass")
                 }
                 ForEach(imported) { app in
-                    LibraryRow(app: app)
+                    LibraryRow(app: app, update: updates[app.bundleID.lowercased()])
                         .contextMenu {
                             Button { state.pendingSign = app } label: { Label(L("Sign"), systemImage: "signature") }
                             Button { Task { await state.addUnsigned(app) } } label: {
@@ -493,58 +494,64 @@ struct StatusDot: View {
 struct LibraryRow: View {
     @EnvironmentObject var state: AppState
     let app: LibraryApp
+    let update: RepoApp?
 
     var body: some View {
-        Button {
-            Haptics.light()
-            state.pendingSign = app
-        } label: {
-            HStack(spacing: 13) {
-                AppIconView(image: state.icon(for: app), size: 56)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(app.name)
-                        .font(.system(.headline, design: .rounded).weight(.semibold))
-                        .foregroundColor(Theme.textPrimary)
-                        .lineLimit(1)
-                    Text(app.bundleID)
-                        .font(SayoType.micro)
-                        .foregroundColor(Theme.textTertiary)
-                        .lineLimit(1)
-                    HStack(spacing: 5) {
-                        Pill(text: "v" + app.version)
-                        Pill(text: formatSize(app.size), color: Theme.textSecondary)
-                        if app.encrypted { Pill(text: L("Encrypted"), color: Theme.danger) }
+        HStack(spacing: 8) {
+            Button {
+                Haptics.light()
+                state.pendingSign = app
+            } label: {
+                HStack(spacing: 10) {
+                    AppIconView(image: state.icon(for: app), size: 56)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(app.name)
+                            .font(.system(.headline, design: .rounded).weight(.semibold))
+                            .foregroundColor(Theme.textPrimary)
+                            .lineLimit(1)
+                        Text(app.bundleID)
+                            .font(SayoType.micro)
+                            .foregroundColor(Theme.textTertiary)
+                            .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Pill(text: "v" + app.version + (update.map { " → " + $0.version } ?? ""))
+                            Pill(text: formatSize(app.size), color: Theme.textSecondary)
+                            if app.encrypted { Pill(text: L("Encrypted"), color: Theme.danger) }
+                        }
                     }
-                }
-                Spacer(minLength: 4)
-                VStack(spacing: 5) {
-                    ZStack {
-                        Circle().fill(Theme.coral.opacity(0.11)).frame(width: 36, height: 36)
-                        Image(systemName: "signature")
-                            .font(.system(size: 14, weight: .semibold))
+                    Spacer(minLength: 4)
+                    VStack(spacing: 5) {
+                        ZStack {
+                            Circle().fill(Theme.coral.opacity(0.11)).frame(width: 36, height: 36)
+                            Image(systemName: "signature")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(Theme.coral)
+                        }
+                        Text(L("Sign"))
+                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                             .foregroundColor(Theme.coral)
                     }
-                    Text(L("Sign"))
-                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                        .foregroundColor(Theme.coral)
                 }
+                .contentShape(Rectangle())
             }
-            .padding(13)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Theme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                            .stroke(Theme.border, lineWidth: 0.7)
-                    )
-                    .shadow(color: Color.black.opacity(0.035), radius: 12, y: 5)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel(Text("\(app.name), \(L("Sign"))"))
+            .accessibilityIdentifier("library.row." + app.bundleID)
+            if let update, !state.downloads.contains(where: { $0.matches(update) }) {
+                SourceDownloadButton(app: update).frame(maxWidth: 82)
+            }
         }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel(Text("\(app.name), \(L("Sign"))"))
-        .accessibilityIdentifier("library.row." + app.bundleID)
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                .fill(Theme.surface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                        .stroke(Theme.border, lineWidth: 0.7)
+                )
+                .shadow(color: Color.black.opacity(0.035), radius: 12, y: 5)
+        )
     }
 }
 
@@ -678,16 +685,10 @@ struct DownloadCard: View {
     let task: DownloadTask
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().stroke(Theme.border, lineWidth: 3).frame(width: 36, height: 36)
-                Circle()
-                    .trim(from: 0, to: max(0.01, task.progress))
-                    .stroke(Theme.inkGradient, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: 36, height: 36)
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(Theme.coral)
+            if task.determinate {
+                ProgressRing(progress: task.progress, lineWidth: 3, size: 36)
+            } else {
+                ProgressView().frame(width: 36, height: 36).tint(Theme.coral)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.name)
@@ -696,16 +697,20 @@ struct DownloadCard: View {
                     .lineLimit(1)
                 HStack(spacing: 5) {
                     Text(task.status)
-                    Text("·")
-                    Text("\(Int(task.progress * 100))%")
+                    if !task.importing {
+                        Text("·")
+                        Text(task.byteCount).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                    }
                 }
                 .font(SayoType.micro)
                 .foregroundColor(Theme.textTertiary)
             }
             Spacer()
-            Text("\(Int(task.progress * 100))%")
-                .font(SayoType.numberSmall)
-                .foregroundColor(Theme.coral)
+            if task.determinate {
+                Text(task.percentage).monospacedDigit()
+                    .font(SayoType.numberSmall)
+                    .foregroundColor(Theme.coral)
+            }
         }
         .padding(12)
         .background(
