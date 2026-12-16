@@ -96,8 +96,8 @@ final class AppState: ObservableObject {
         try? persist(library)
     }
 
-    private func persist(_ apps: [LibraryApp]) throws {
-        let s = PersistedState(library: apps, signed: signed, certificates: certificates, sources: sources, settings: settings)
+    private func persist(_ apps: [LibraryApp], updatedSources: [RepoSource]? = nil) throws {
+        let s = PersistedState(library: apps, signed: signed, certificates: certificates, sources: updatedSources ?? sources, settings: settings)
         try JSONEncoder().encode(s).write(to: Paths.stateFile, options: .atomic)
     }
 
@@ -385,6 +385,17 @@ final class AppState: ObservableObject {
         return updates
     }
 
+    // Keep the library's preferred source and the visible catalog's search order.
+    func availableUpdates(in apps: [RepoApp]) -> [RepoApp] {
+        var remaining = libraryUpdates
+        return apps.filter { app in
+            let key = app.bundleID.lowercased()
+            guard remaining[key]?.id == app.id else { return false }
+            remaining[key] = nil
+            return true
+        }
+    }
+
     func localApp(_ bundleID: String) -> LibraryApp? {
         guard !bundleID.isEmpty else { return nil }
         return library.first { $0.bundleID.caseInsensitiveCompare(bundleID) == .orderedSame }
@@ -556,54 +567,103 @@ final class AppState: ObservableObject {
     }
 
     func addSource(_ raw: String) async {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !s.lowercased().hasPrefix("http") { s = "https://" + s }
-        guard let url = URL(string: s) else { show(L("Invalid URL")); return }
-        if sources.contains(where: { $0.url == url.absoluteString }) { show(L("Source already added")); return }
         busy = L("Loading source")
         defer { busy = nil }
         do {
-            let src = try await RepoParser.fetch(url, id: UUID())
-            sources.append(src)
-            save()
+            let src = try await saveSource(raw)
             show(LF("Added %@", src.name))
         } catch {
             show(error.localizedDescription)
         }
     }
 
-    private var sourceRequests: [UUID: Task<RepoSource?, Never>] = [:]
-    private var lastSourceAttempts: [UUID: Date] = [:]
+    @discardableResult
+    func saveSource(_ raw: String, replacing original: RepoSource? = nil,
+                    fetch: @escaping @Sendable (URL, UUID) async throws -> RepoSource = { try await RepoParser.fetch($0, id: $1) }) async throws -> RepoSource {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let url = URL(string: text.contains("://") ? text : "https://" + text),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host, !host.isEmpty else {
+            throw SayoError(L("Invalid URL"))
+        }
+        let id = original?.id ?? UUID()
+        func checkDuplicate() throws {
+            if sources.contains(where: { $0.id != id && $0.url == url.absoluteString }) {
+                throw SayoError(L("Source already added"))
+            }
+        }
+        try checkDuplicate()
+        let attempted = Date()
+        let start = ProcessInfo.processInfo.systemUptime
+        let src = try await fetch(url, id)
+        try Task.checkCancellation()
+        // Another add, edit or removal may have finished while validating the URL.
+        try checkDuplicate()
+        var next = sources
+        if let original {
+            guard let index = sources.firstIndex(where: { $0.id == id && $0.url == original.url }) else {
+                throw SayoError(L("Source changed or removed"))
+            }
+            next[index] = src
+        } else {
+            next.append(src)
+        }
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        try persist(library, updatedSources: next)
+        sourceRequests.removeValue(forKey: id)?.cancel()
+        sources = next
+        sourceRefreshes[id] = SourceRefresh(attempted: attempted, milliseconds: elapsed)
+        return src
+    }
 
-    func refreshSources(force: Bool = false, now: Date = Date(),
+    struct SourceRefresh {
+        let attempted: Date
+        var milliseconds: Int?
+        var error: String?
+        var running: Bool { milliseconds == nil }
+    }
+    @Published private(set) var sourceRefreshes: [UUID: SourceRefresh] = [:]
+    private var sourceRequests: [UUID: Task<Void, Never>] = [:]
+
+    func refreshSources(only selectedID: UUID? = nil, force: Bool = false, now: Date = Date(),
                         fetch: @escaping @Sendable (URL, UUID) async throws -> RepoSource = { try await RepoParser.fetch($0, id: $1) }) async {
-        var started: [(UUID, Task<RepoSource?, Never>)] = []
-        var pending: [Task<RepoSource?, Never>] = []
-        for source in sources {
-            if let task = sourceRequests[source.id] {
-                if force { pending.append(task) }
+        var pending: [Task<Void, Never>] = []
+        for source in sources where selectedID == nil || source.id == selectedID {
+            let id = source.id
+            if let task = sourceRequests[id] {
+                pending.append(task)
                 continue
             }
-            if !force, let last = lastSourceAttempts[source.id] ?? source.lastRefresh,
+            if !force, selectedID == nil, let last = sourceRefreshes[id]?.attempted ?? source.lastRefresh,
                (0..<900).contains(now.timeIntervalSince(last)) { continue }
-            guard let url = URL(string: source.url) else { continue }
-            let id = source.id
-            lastSourceAttempts[id] = now
-            let task = Task { try? await fetch(url, id) }
+
+            sourceRefreshes[id] = SourceRefresh(attempted: now)
+            let task = Task {
+                let start = ProcessInfo.processInfo.systemUptime
+                var result = SourceRefresh(attempted: now)
+                var updated: RepoSource?
+                do {
+                    guard let url = URL(string: source.url), url.host != nil,
+                          ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+                        throw SayoError(L("Invalid URL"))
+                    }
+                    updated = try await fetch(url, id)
+                } catch {
+                    result.error = error.localizedDescription
+                }
+                guard !Task.isCancelled else { return }
+                sourceRequests[id] = nil
+                guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
+                result.milliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                sourceRefreshes[id] = result
+                if let updated {
+                    sources[index] = updated
+                    save()
+                }
+            }
             sourceRequests[id] = task
-            started.append((id, task))
+            pending.append(task)
         }
-        var refreshed: [UUID: RepoSource] = [:]
-        for (id, task) in started {
-            if let result = await task.value { refreshed[id] = result }
-        }
-        for (id, _) in started { sourceRequests[id] = nil }
-        if !refreshed.isEmpty {
-            // Apply to the current collection so deletions during a refresh stay deleted.
-            sources = sources.map { refreshed[$0.id] ?? $0 }
-            save()
-        }
-        for task in pending { _ = await task.value }
+        for task in pending { await task.value }
     }
 
     func performSign(app: LibraryApp, cert c: StoredCertificate, options: SayoCore.SignOptions, tweaks: [URL],
@@ -753,6 +813,8 @@ final class AppState: ObservableObject {
     }
 
     func removeSource(_ s: RepoSource) {
+        sourceRequests.removeValue(forKey: s.id)?.cancel()
+        sourceRefreshes[s.id] = nil
         sources.removeAll { $0.id == s.id }
         save()
     }

@@ -586,3 +586,20 @@
 "Show less" = "收起";
 "Load more" = "加载更多";
 "Latest" = "最新";
+
+"Refresh this source" = "刷新此软件源";
+"Source information" = "软件源信息";
+"Refreshing…" = "刷新中…";
+"Refresh failed" = "刷新失败";
+"Just now" = "刚刚";
+"Available updates" = "可更新";
+"Some sources failed to refresh. Showing saved results." = "部分软件源刷新失败，已保留上次成功获取的数据。";
+"No updates found" = "暂无可用更新";
+"Updates are checked for imported apps only." = "仅检查资源库中已导入应用的更新。";
+"Last successful refresh" = "上次成功刷新";
+"Last attempt" = "上次尝试";
+"Request duration" = "请求耗时";
+"Unrecognized source format" = "无法识别软件源格式";
+"Edit source URL" = "编辑软件源地址";
+"Save" = "保存";
+"Source changed or removed" = "软件源已变更或已删除，请返回列表查看。";

@@ -3,9 +3,11 @@ import SwiftUI
 struct SourcesView: View {
     @EnvironmentObject var state: AppState
     @State private var adding = false
-    @State private var newURL = ""
+    @State private var editing: RepoSource?
     @State private var search = ""
     @State private var filter: UUID?
+    @State private var sourceInfo: RepoSource?
+    @State private var section = 0
 
     var allApps: [RepoApp] {
         let apps = state.sources.filter { filter == nil || $0.id == filter }.flatMap { $0.apps }
@@ -44,9 +46,17 @@ struct SourcesView: View {
             }
             .navigationBarHidden(true)
             .hideSystemTabBar()
+            .sheet(item: $sourceInfo) { source in
+                SourceInfoSheet(id: source.id)
+            }
             .sheet(isPresented: $adding) {
-                AddSourceSheet(urlText: $newURL) { raw in
-                    Task { await state.addSource(raw) }
+                SourceURLSheet()
+            }
+            .sheet(item: $editing) { source in
+                if #available(iOS 16, *) {
+                    SourceURLSheet(source: source).presentationDetents([.medium, .large])
+                } else {
+                    SourceURLSheet(source: source)
                 }
             }
         }
@@ -101,6 +111,16 @@ struct SourcesView: View {
                         }
                         .buttonStyle(PressableStyle())
                         .contextMenu {
+                            Button { Task { await state.refreshSources(only: source.id) } } label: {
+                                Label(L("Refresh this source"), systemImage: "arrow.clockwise")
+                            }
+                            .disabled(state.sourceRefreshes[source.id]?.running == true)
+                            Button { sourceInfo = source } label: {
+                                Label(L("Source information"), systemImage: "info.circle")
+                            }
+                            Button { editing = source } label: {
+                                Label(L("Edit source URL"), systemImage: "pencil")
+                            }
                             Button { UIPasteboard.general.string = source.url } label: { Label(L("Copy link"), systemImage: "doc.on.doc") }
                             Button(role: .destructive) {
                                 state.removeSource(source)
@@ -148,6 +168,7 @@ struct SourcesView: View {
 
     private func sourceCard(_ source: RepoSource) -> some View {
         let selected = filter == source.id
+        let refresh = state.sourceRefreshes[source.id]
         return VStack(alignment: .leading, spacing: 9) {
             AppIconView(image: nil, url: source.iconURL, size: 38)
             VStack(alignment: .leading, spacing: 1) {
@@ -158,8 +179,23 @@ struct SourcesView: View {
                 HStack(spacing: 3) {
                     Text("\(source.apps.count)")
                     Text(L("Apps"))
+                    Text("·")
+                    if refresh?.running == true {
+                        Text(L("Refreshing…"))
+                    } else if refresh?.error != nil {
+                        Label(L("Refresh failed"), systemImage: "exclamationmark.triangle.fill")
+                            .foregroundColor(Theme.warning)
+                    } else if let date = source.lastRefresh {
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            Text(context.date.timeIntervalSince(date) < 60 ? L("Just now") : date.sayoRelative)
+                        }
+                    } else {
+                        Text(L("Unknown"))
+                    }
                 }
                 .font(SayoType.micro)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .foregroundColor(Theme.textTertiary)
             }
         }
@@ -176,28 +212,33 @@ struct SourcesView: View {
     }
 
     private var appsSection: some View {
-        VStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(filter == nil ? L("All apps") : (state.sources.first { $0.id == filter }?.name ?? L("Apps")))
-                    .font(SayoType.display)
-                    .foregroundColor(Theme.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-                Text("\(allApps.count)")
-                    .font(SayoType.numberSmall)
-                    .foregroundColor(Theme.textTertiary)
+        let apps = allApps
+        let available = state.availableUpdates(in: apps)
+        let visible = section == 0 ? apps : available
+        let scoped = state.sources.filter { filter == nil || filter == $0.id }
+        let failed = scoped.contains { state.sourceRefreshes[$0.id]?.error != nil }
+        let refreshing = scoped.contains { state.sourceRefreshes[$0.id]?.running == true }
+        return VStack(spacing: 12) {
+            SayoSegmentedControl(selection: $section, items: [
+                (L("All apps"), apps.count), (L("Available updates"), available.count)
+            ])
+            if failed {
+                BannerView(kind: .warning, text: L("Some sources failed to refresh. Showing saved results."))
             }
-            .padding(.horizontal, 2)
-
-            if allApps.isEmpty {
-                EmptyState(title: L("Nothing found"),
-                           subtitle: L("Try another search or refresh your sources."),
-                           symbol: "magnifyingglass")
+            if visible.isEmpty {
+                if section == 1 && search.isEmpty {
+                    EmptyState(title: refreshing ? L("Checking for updates…") : L("No updates found"),
+                               subtitle: L("Updates are checked for imported apps only."),
+                               symbol: "arrow.triangle.2.circlepath")
+                } else {
+                    EmptyState(title: L("Nothing found"),
+                               subtitle: L("Try another search or refresh your sources."),
+                               symbol: "magnifyingglass")
+                }
             }
-
             LazyVStack(spacing: 10) {
-                ForEach(allApps) { app in
-                    RepoAppRow(app: app)
+                ForEach(visible) { app in
+                    RepoAppRow(app: app, updateSource: section == 1 ? scoped.first { $0.id == app.sourceID }?.name : nil)
                 }
             }
         }
@@ -242,9 +283,58 @@ struct SourcesView: View {
     }
 }
 
+private struct SourceInfoSheet: View {
+    @EnvironmentObject private var state: AppState
+    let id: UUID
+
+    var body: some View {
+        ZStack {
+            SayoBackground(accent: Theme.lilac)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    SigningSheetHeader(title: L("Source information"))
+                    if let source = state.sources.first(where: { $0.id == id }) {
+                        let refresh = state.sourceRefreshes[id]
+                        let running = refresh?.running == true
+                        HStack(spacing: 12) {
+                            AppIconView(image: nil, url: source.iconURL, size: 48)
+                            Text(source.name).font(SayoType.title3).foregroundColor(Theme.textPrimary)
+                            Spacer()
+                            Pill(text: String(source.apps.count) + " " + L("Apps"))
+                        }
+                        SettingsPanel(title: L("Refresh status"), symbol: "arrow.clockwise") {
+                            SayoInfoRow(L("Last successful refresh"), source.lastRefresh?.formatted(date: .abbreviated, time: .standard) ?? L("Unknown"))
+                            if let refresh {
+                                SayoInfoRow(L("Last attempt"), refresh.attempted.formatted(date: .abbreviated, time: .standard))
+                                if let ms = refresh.milliseconds {
+                                    SayoInfoRow(L("Request duration"), "\(ms) ms", mono: true)
+                                }
+                                if let error = refresh.error {
+                                    BannerView(kind: .warning, text: error)
+                                }
+                            }
+                            SayoInfoRow("URL", source.url)
+                            Button { UIPasteboard.general.string = source.url } label: {
+                                Label(L("Copy link"), systemImage: "doc.on.doc")
+                            }.buttonStyle(SmallButtonStyle())
+                        }
+                        Button { Task { await state.refreshSources(only: id) } } label: {
+                            Text(running ? L("Refreshing…") : L("Refresh this source"))
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(running)
+                    }
+                }
+                .padding(Theme.Space.screen)
+            }
+        }
+    }
+}
+
 struct RepoAppRow: View {
     @EnvironmentObject var state: AppState
     let app: RepoApp
+    var updateSource: String? = nil
 
     var body: some View {
         let task = state.downloads.first { $0.matches(app) }
@@ -257,14 +347,18 @@ struct RepoAppRow: View {
                             .font(.system(.headline, design: .rounded).weight(.semibold))
                             .foregroundColor(Theme.textPrimary)
                             .lineLimit(1)
-                        Text(task?.status ?? (app.subtitle.isEmpty ? app.developer : app.subtitle))
+                        Text(task?.status ?? updateSource ?? (app.subtitle.isEmpty ? app.developer : app.subtitle))
                             .font(SayoType.micro)
                             .foregroundColor(Theme.textTertiary)
                             .lineLimit(1)
                         HStack(spacing: 5) {
-                            if !app.version.isEmpty { Pill(text: "v" + app.version) }
-                            if app.size > 0 { Pill(text: formatSize(app.size), color: Theme.textSecondary) }
-                            if app.version.isEmpty && app.size <= 0 { Pill(text: "0").hidden() }
+                            if updateSource != nil, let local = state.localApp(app.bundleID) {
+                                Pill(text: local.version + " → " + app.version).minimumScaleFactor(0.7)
+                            } else {
+                                if !app.version.isEmpty { Pill(text: "v" + app.version) }
+                                if app.size > 0 { Pill(text: formatSize(app.size), color: Theme.textSecondary) }
+                                if app.version.isEmpty && app.size <= 0 { Pill(text: "0").hidden() }
+                            }
                         }
                         .opacity(task?.importing == false ? 0 : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -476,75 +570,118 @@ struct RepoAppDetail: View {
     }
 }
 
-struct AddSourceSheet: View {
+private struct SourceURLSheet: View {
     @EnvironmentObject var state: AppState
     @Environment(\.dismiss) var dismiss
-    @Binding var urlText: String
-    let onAdd: (String) -> Void
+    let source: RepoSource?
+    @State private var urlText: String
+    @State private var errorMessage: String?
+    @State private var saving: Task<Void, Never>?
     @FocusState private var focused: Bool
+
+    init(source: RepoSource? = nil) {
+        self.source = source
+        _urlText = State(initialValue: source?.url ?? "")
+    }
+
+    private var disabled: Bool {
+        let raw = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return saving != nil || raw.isEmpty || raw == source?.url
+    }
+
+    private func submit() {
+        guard !disabled else { return }
+        focused = false
+        Haptics.medium()
+        let raw = urlText
+        guard let source else {
+            Task { await state.addSource(raw) }
+            dismiss()
+            return
+        }
+        errorMessage = nil
+        saving = Task {
+            defer { saving = nil }
+            do {
+                try await state.saveSource(raw, replacing: source)
+                dismiss()
+            } catch {
+                if !Task.isCancelled { errorMessage = error.localizedDescription }
+            }
+        }
+    }
 
     var body: some View {
         NavigationView {
             ZStack {
                 SayoBackground(accent: Theme.lilac)
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(spacing: 14) {
-                        IconBadge(symbol: "globe", tint: Theme.lilac, size: 50)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(L("Add source"))
-                                .font(SayoType.title)
-                                .foregroundColor(Theme.textPrimary)
-                            Text(L("Paste a repository link"))
-                                .font(SayoType.caption)
-                                .foregroundColor(Theme.textSecondary)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack(spacing: 14) {
+                            IconBadge(symbol: "globe", tint: Theme.lilac, size: 50)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(L(source == nil ? "Add source" : "Edit source URL"))
+                                    .font(SayoType.title)
+                                    .foregroundColor(Theme.textPrimary)
+                                Text(source?.name ?? L("Paste a repository link"))
+                                    .lineLimit(1)
+                                    .font(SayoType.caption)
+                                    .foregroundColor(Theme.textSecondary)
+                            }
                         }
-                    }
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("URL")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .tracking(0.9)
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("URL")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .tracking(0.9)
+                                .foregroundColor(Theme.textTertiary)
+                            TextField("https://example.com/repo.json", text: $urlText)
+                                .font(SayoType.body)
+                                .textInputAutocapitalization(.never)
+                                .disableAutocorrection(true)
+                                .keyboardType(.URL)
+                                .focused($focused)
+                                .disabled(saving != nil)
+                                .onChange(of: urlText) { _ in errorMessage = nil }
+                                .onSubmit(submit)
+                                .padding(13)
+                                .background(
+                                    RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
+                                        .fill(Theme.surfaceInset.opacity(0.75))
+                                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
+                                )
+                        }
+                        Text(L("Works with AltStore, SideStore, Feather and ESign repositories."))
+                            .font(SayoType.caption)
                             .foregroundColor(Theme.textTertiary)
-                        TextField("https://example.com/repo.json", text: $urlText)
-                            .font(SayoType.body)
-                            .textInputAutocapitalization(.never)
-                            .disableAutocorrection(true)
-                            .keyboardType(.URL)
-                            .focused($focused)
-                            .padding(13)
-                            .background(
-                                RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                                    .fill(Theme.surfaceInset.opacity(0.75))
-                                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
-                            )
+                        if let errorMessage {
+                            BannerView(kind: .warning, text: errorMessage)
+                        }
+                        Button(action: submit) {
+                            if saving != nil {
+                                HStack {
+                                    ProgressView().tint(.white)
+                                    Text(L("Loading source"))
+                                }
+                            } else {
+                                Label(L(source == nil ? "Add" : "Save"), systemImage: source == nil ? "plus" : "checkmark")
+                            }
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(disabled)
+                        .opacity(disabled && saving == nil ? 0.55 : 1)
                     }
-                    Text(L("Works with AltStore, SideStore, Feather and ESign repositories."))
-                        .font(SayoType.caption)
-                        .foregroundColor(Theme.textTertiary)
-                    Button {
-                        let raw = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !raw.isEmpty else { return }
-                        Haptics.medium()
-                        onAdd(raw)
-                        urlText = ""
-                        dismiss()
-                    } label: {
-                        Label(L("Add"), systemImage: "plus")
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(urlText.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .opacity(urlText.trimmingCharacters(in: .whitespaces).isEmpty ? 0.55 : 1)
-                    .animation(.easeInOut(duration: 0.2), value: urlText.isEmpty)
-                    Spacer()
+                    .padding(20)
                 }
-                .padding(20)
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(L("Cancel")) { dismiss() }
+                    Button(L("Cancel")) { saving?.cancel(); dismiss() }
                 }
             }
-            .onAppear { focused = true }
+            .interactiveDismissDisabled(saving != nil)
+            .onDisappear { saving?.cancel() }
+            .onAppear { focused = source == nil }
         }
         .navigationViewStyle(.stack)
     }

@@ -150,7 +150,19 @@ enum RepoParser {
         let (data, resp) = try await URLSession.shared.data(for: req)
         if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) { throw SayoError("HTTP \(h.statusCode)") }
         guard let json = try? JSONSerialization.jsonObject(with: data) else { throw SayoError(L("This source is not valid JSON")) }
-        return parse(json, url: url, id: id)
+        return try validatedSource(json, url: url, id: id)
+    }
+
+    static func validatedSource(_ json: Any, url: URL, id: UUID) throws -> RepoSource {
+        let source = parse(json, url: url, id: id)
+        guard source.apps.isEmpty else { return source }
+        // An error document or a list of unusable entries must not erase a cached catalog.
+        let root = json as? [String: Any]
+        let list = root?["apps"] ?? root?["Apps"] ?? json
+        guard let entries = list as? [Any], entries.isEmpty else {
+            throw SayoError(L("Unrecognized source format"))
+        }
+        return source
     }
 
     static func str(_ d: [String: Any], _ keys: [String]) -> String {

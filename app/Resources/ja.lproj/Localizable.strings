@@ -505,3 +505,20 @@
 "Show less" = "折りたたむ";
 "Load more" = "さらに読み込む";
 "Latest" = "最新";
+
+"Refresh this source" = "このソースを更新";
+"Source information" = "ソース情報";
+"Refreshing…" = "更新中…";
+"Refresh failed" = "更新失敗";
+"Just now" = "たった今";
+"Available updates" = "更新可能";
+"Some sources failed to refresh. Showing saved results." = "一部のソースを更新できませんでした。保存済みの結果を表示しています。";
+"No updates found" = "更新はありません";
+"Updates are checked for imported apps only." = "読み込み済みのアプリのみ確認します。";
+"Last successful refresh" = "前回の更新成功";
+"Last attempt" = "前回の試行";
+"Request duration" = "リクエスト時間";
+"Unrecognized source format" = "ソースの形式を認識できません";
+"Edit source URL" = "ソースのURLを編集";
+"Save" = "保存";
+"Source changed or removed" = "ソースが変更または削除されました";

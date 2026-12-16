@@ -505,3 +505,20 @@
 "Show less" = "Show less";
 "Load more" = "Load more";
 "Latest" = "Latest";
+
+"Refresh this source" = "Refresh this source";
+"Source information" = "Source information";
+"Refreshing…" = "Refreshing…";
+"Refresh failed" = "Refresh failed";
+"Just now" = "Just now";
+"Available updates" = "Available updates";
+"Some sources failed to refresh. Showing saved results." = "Some sources failed to refresh. Showing saved results.";
+"No updates found" = "No updates found";
+"Updates are checked for imported apps only." = "Updates are checked for imported apps only.";
+"Last successful refresh" = "Last successful refresh";
+"Last attempt" = "Last attempt";
+"Request duration" = "Request duration";
+"Unrecognized source format" = "Unrecognized source format";
+"Edit source URL" = "Edit source URL";
+"Save" = "Save";
+"Source changed or removed" = "Source changed or removed";

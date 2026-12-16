@@ -505,3 +505,20 @@
 "Show less" = "Réduire";
 "Load more" = "Charger plus";
 "Latest" = "Dernière";
+
+"Refresh this source" = "Actualiser cette source";
+"Source information" = "Informations sur la source";
+"Refreshing…" = "Actualisation…";
+"Refresh failed" = "Échec";
+"Just now" = "À l’instant";
+"Available updates" = "Mises à jour";
+"Some sources failed to refresh. Showing saved results." = "Certaines sources sont indisponibles. Les résultats enregistrés sont affichés.";
+"No updates found" = "Aucune mise à jour";
+"Updates are checked for imported apps only." = "Seules les apps importées sont vérifiées.";
+"Last successful refresh" = "Dernière actualisation réussie";
+"Last attempt" = "Dernière tentative";
+"Request duration" = "Durée de la requête";
+"Unrecognized source format" = "Format de source inconnu";
+"Edit source URL" = "Modifier l’URL de la source";
+"Save" = "Enregistrer";
+"Source changed or removed" = "Source modifiée ou supprimée";

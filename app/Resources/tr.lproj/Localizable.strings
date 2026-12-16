@@ -505,3 +505,20 @@
 "Show less" = "Daralt";
 "Load more" = "Daha fazla yükle";
 "Latest" = "En yeni";
+
+"Refresh this source" = "Bu kaynağı yenile";
+"Source information" = "Kaynak bilgileri";
+"Refreshing…" = "Yenileniyor…";
+"Refresh failed" = "Hata";
+"Just now" = "Şimdi";
+"Available updates" = "Güncellemeler";
+"Some sources failed to refresh. Showing saved results." = "Bazı kaynaklar yenilenemedi. Kayıtlı sonuçlar gösteriliyor.";
+"No updates found" = "Güncelleme yok";
+"Updates are checked for imported apps only." = "Yalnızca içe aktarılan uygulamalar kontrol edilir.";
+"Last successful refresh" = "Son başarılı yenileme";
+"Last attempt" = "Son deneme";
+"Request duration" = "İstek süresi";
+"Unrecognized source format" = "Bilinmeyen kaynak biçimi";
+"Edit source URL" = "Kaynak adresini düzenle";
+"Save" = "Kaydet";
+"Source changed or removed" = "Kaynak değiştirildi veya kaldırıldı";

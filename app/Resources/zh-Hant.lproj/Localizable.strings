@@ -505,3 +505,20 @@
 "Show less" = "收合";
 "Load more" = "載入更多";
 "Latest" = "最新";
+
+"Refresh this source" = "重新整理此軟體源";
+"Source information" = "軟體源資訊";
+"Refreshing…" = "重新整理中…";
+"Refresh failed" = "重新整理失敗";
+"Just now" = "剛剛";
+"Available updates" = "可更新";
+"Some sources failed to refresh. Showing saved results." = "部分軟體源重新整理失敗，已保留上次成功取得的資料。";
+"No updates found" = "暫無可用更新";
+"Updates are checked for imported apps only." = "僅檢查資源庫中已匯入的應用程式。";
+"Last successful refresh" = "上次成功重新整理";
+"Last attempt" = "上次嘗試";
+"Request duration" = "請求耗時";
+"Unrecognized source format" = "無法辨識軟體源格式";
+"Edit source URL" = "編輯軟體源網址";
+"Save" = "儲存";
+"Source changed or removed" = "軟體源已變更或已刪除，請返回列表查看。";

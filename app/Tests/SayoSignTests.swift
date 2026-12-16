@@ -165,27 +165,182 @@ final class UpdateVersionTests: XCTestCase {
         XCTAssertEqual(calls, [fresh.id: 2, stale.id: 3, failed.id: 3])
     }
 
+    func testEditingSourceValidatesBeforeReplacing() async throws {
+        let state = AppState()
+        let original = state.sources
+        defer { state.sources = original; state.save() }
+        let a = RepoSource(id: UUID(), url: "https://example.org/old", name: "Old", lastRefresh: Date(), apps: [])
+        let b = RepoSource(id: UUID(), url: "https://example.org/other", name: "Other", apps: [])
+        state.sources = [a, b]
+        for raw in ["", "file:///tmp/app.json", "  " + b.url] {
+            do {
+                try await state.saveSource(raw, replacing: a) { _, _ in
+                    XCTFail("Invalid or duplicate URL reached the network")
+                    return b
+                }
+                XCTFail("Unexpected save")
+            } catch { XCTAssertEqual(state.sources, [a, b]) }
+        }
+        do {
+            try await state.saveSource("example.org/offline", replacing: a) { _, _ in throw URLError(.timedOut) }
+            XCTFail("Unexpected save")
+        } catch { XCTAssertEqual(state.sources, [a, b]) }
+        let new = try await state.saveSource(" example.org/new?channel=beta ", replacing: a) { url, id in
+            try RepoParser.validatedSource(["apps": [["name": "New", "downloadURL": "app.ipa"]]], url: url, id: id)
+        }
+        XCTAssertEqual(new.url, "https://example.org/new?channel=beta")
+        XCTAssertEqual(new.id, a.id)
+        XCTAssertEqual(new.apps.first?.sourceID, a.id)
+        XCTAssertEqual(state.sources, [new, b])
+        XCTAssertEqual(AppState().sources, [new, b])
+        XCTAssertEqual(state.sourceRefreshes[a.id]?.running, false)
+    }
+
+    func testEditingSourceWinsAgainstOldRefresh() async throws {
+        let state = AppState()
+        let original = state.sources
+        defer { state.sources = original; state.save() }
+        let old = RepoSource(id: UUID(), url: "https://example.org/old", name: "Old", apps: [])
+        state.sources = [old]
+        let refresh = Task {
+            await state.refreshSources(only: old.id) { _, _ in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                return old
+            }
+        }
+        for _ in 0..<200 {
+            if state.sourceRefreshes[old.id]?.running == true { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(state.sourceRefreshes[old.id]?.running, true)
+        let new = try await state.saveSource("https://example.org/new", replacing: old) { url, id in
+            RepoSource(id: id, url: url.absoluteString, name: "New", apps: [])
+        }
+        await refresh.value
+        XCTAssertEqual(state.sources, [new])
+        state.removeSource(new)
+        do {
+            try await state.saveSource(old.url, replacing: new) { _, _ in old }
+            XCTFail("A removed source was restored")
+        } catch { XCTAssertTrue(state.sources.isEmpty) }
+    }
+
+    func testIndependentSourceRefreshAndRetry() async throws {
+        let state = AppState()
+        let original = state.sources
+        defer { state.sources = original; state.save() }
+        let now = Date()
+        let a = RepoSource(id: UUID(), url: "https://example.org/a", name: "Cached", lastRefresh: now, apps: [])
+        let b = RepoSource(id: UUID(), url: "https://example.org/b", name: "Other", apps: [])
+        state.sources = [a, b]
+        await state.refreshSources(only: a.id) { _, id in
+            XCTAssertEqual(id, a.id)
+            throw URLError(.timedOut)
+        }
+        XCTAssertEqual(state.sources, [a, b])
+        XCTAssertNil(state.sourceRefreshes[b.id])
+        XCTAssertNotNil(state.sourceRefreshes[a.id]?.error)
+        XCTAssertNotNil(state.sourceRefreshes[a.id]?.milliseconds)
+        await state.refreshSources(only: a.id) { url, id in
+            RepoSource(id: id, url: url.absoluteString, name: "New", lastRefresh: Date(), apps: [])
+        }
+        XCTAssertEqual(state.sources.map(\.name), ["New", "Other"])
+        XCTAssertNil(state.sourceRefreshes[a.id]?.error)
+        XCTAssertEqual(state.sourceRefreshes[a.id]?.running, false)
+    }
+
+    func testSlowSourceDoesNotDelayOthersOrReturnAfterRemoval() async throws {
+        let state = AppState()
+        let original = state.sources
+        defer { state.sources = original; state.save() }
+        let slow = RepoSource(id: UUID(), url: "https://example.org/slow", name: "Slow", apps: [])
+        let fast = RepoSource(id: UUID(), url: "https://example.org/fast", name: "Fast", apps: [])
+        state.sources = [slow, fast]
+        let refresh = Task {
+            await state.refreshSources(force: true) { url, id in
+                if id == slow.id { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+                return RepoSource(id: id, url: url.absoluteString, name: "Done", apps: [])
+            }
+        }
+        for _ in 0..<200 {
+            if state.sources.last?.name == "Done" { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(state.sources.map(\.name), ["Slow", "Done"])
+        XCTAssertEqual(state.sourceRefreshes[slow.id]?.running, true)
+        XCTAssertEqual(state.sourceRefreshes[fast.id]?.running, false)
+        let joined = Task {
+            await state.refreshSources(only: slow.id) { _, _ in
+                XCTFail("Duplicate request")
+                return slow
+            }
+        }
+        await Task.yield()
+        state.removeSource(slow)
+        await refresh.value
+        await joined.value
+        XCTAssertNil(state.sourceRefreshes[slow.id])
+        XCTAssertEqual(state.sources.map(\.id), [fast.id])
+    }
+
+    func testInvalidSourceDoesNotLookLikeAnEmptyCatalog() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org/source"))
+        for json: Any in [["error": "offline"], ["apps": [["name": "Missing URL"]]], ["apps": "invalid"]] as [Any] {
+            XCTAssertThrowsError(try RepoParser.validatedSource(json, url: url, id: UUID()))
+        }
+        XCTAssertTrue(try RepoParser.validatedSource(["apps": []], url: url, id: UUID()).apps.isEmpty)
+        XCTAssertTrue(try RepoParser.validatedSource([], url: url, id: UUID()).apps.isEmpty)
+    }
+
+    func testUpdatesRespectSourceVersionAndVisibleApps() {
+        let state = AppState()
+        let id = UUID()
+        state.library = [LibraryApp(id: UUID(), name: "Demo", bundleID: "DEMO", version: "2.10.0",
+                                    build: "12", minOS: "", size: 1, added: Date(), source: "",
+                                    repoID: id, repoVersion: "2.10.1", appFolder: "", hasPlugins: false, encrypted: false)]
+        var app = RepoApp(sourceID: id, name: "Demo", bundleID: "demo", developer: "", subtitle: "",
+                          description: "", iconURL: "", version: "2.10.1", date: "",
+                          downloadURL: "https://example.org/a.ipa", size: 1, screenshots: [])
+        var other = app
+        other.sourceID = UUID()
+        other.version = "3.0"
+        state.sources = [RepoSource(id: id, url: "", name: "Preferred", apps: [app]),
+                         RepoSource(id: other.sourceID, url: "", name: "Other", apps: [other])]
+        XCTAssertTrue(state.availableUpdates(in: [app, other]).isEmpty)
+        app.version = "2.10.2"
+        state.sources[0].apps = [app, app]
+        XCTAssertEqual(state.availableUpdates(in: [other, app, app]), [app])
+        XCTAssertTrue(state.availableUpdates(in: [other]).isEmpty)
+        XCTAssertEqual(state.localApp("demo")?.version, "2.10.0")
+    }
+
     func testSourceCellHeightStaysConstant() {
         let state = AppState()
         let repo = RepoApp(sourceID: UUID(), name: "Example", bundleID: "dev.test.cell",
                            developer: "Example", subtitle: "", description: "", iconURL: "",
                            version: "1.0", date: "", downloadURL: "https://example.com/test.ipa",
                            size: 1000, screenshots: [])
-        func height(_ task: DownloadTask?) -> CGFloat {
+        state.library = [LibraryApp(id: UUID(), name: repo.name, bundleID: repo.bundleID, version: "0.9",
+                                    build: "1", minOS: "", size: 1, added: Date(), source: "",
+                                    appFolder: "", hasPlugins: false, encrypted: false)]
+        func height(_ task: DownloadTask?, update: Bool = false) -> CGFloat {
             state.downloads = [task].compactMap { $0 }
-            let row = UIHostingController(rootView: RepoAppRow(app: repo).environmentObject(state))
+            let row = UIHostingController(rootView: RepoAppRow(app: repo, updateSource: update ? "Source" : nil).environmentObject(state))
             return row.sizeThatFits(in: CGSize(width: 330, height: 600)).height
         }
         let normal = height(nil)
         XCTAssertGreaterThan(normal, 70)
+        XCTAssertEqual(height(nil, update: true), normal)
         var task = DownloadTask(name: repo.name, bundleID: repo.bundleID)
         XCTAssertEqual(height(task), normal)
         task.expected = 1000
         task.received = 460
         task.progress = 0.46
         XCTAssertEqual(height(task), normal)
+        XCTAssertEqual(height(task, update: true), normal)
         task.importing = true
         XCTAssertEqual(height(task), normal)
+        XCTAssertEqual(height(task, update: true), normal)
         XCTAssertEqual(height(nil), normal)
     }
 

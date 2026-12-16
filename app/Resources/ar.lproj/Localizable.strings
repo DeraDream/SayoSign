@@ -505,3 +505,20 @@
 "Show less" = "عرض أقل";
 "Load more" = "تحميل المزيد";
 "Latest" = "الأحدث";
+
+"Refresh this source" = "تحديث هذا المصدر";
+"Source information" = "معلومات المصدر";
+"Refreshing…" = "جارٍ التحديث…";
+"Refresh failed" = "فشل التحديث";
+"Just now" = "الآن";
+"Available updates" = "التحديثات";
+"Some sources failed to refresh. Showing saved results." = "تعذر تحديث بعض المصادر. يتم عرض النتائج المحفوظة.";
+"No updates found" = "لا توجد تحديثات";
+"Updates are checked for imported apps only." = "يتم البحث عن تحديثات للتطبيقات المستوردة فقط.";
+"Last successful refresh" = "آخر تحديث ناجح";
+"Last attempt" = "آخر محاولة";
+"Request duration" = "مدة الطلب";
+"Unrecognized source format" = "تنسيق المصدر غير معروف";
+"Edit source URL" = "تعديل رابط المصدر";
+"Save" = "حفظ";
+"Source changed or removed" = "تم تغيير المصدر أو حذفه";

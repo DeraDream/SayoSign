@@ -505,3 +505,20 @@
 "Show less" = "Свернуть";
 "Load more" = "Загрузить ещё";
 "Latest" = "Последняя";
+
+"Refresh this source" = "Обновить источник";
+"Source information" = "Об источнике";
+"Refreshing…" = "Обновление…";
+"Refresh failed" = "Ошибка";
+"Just now" = "Только что";
+"Available updates" = "Обновления";
+"Some sources failed to refresh. Showing saved results." = "Не удалось обновить некоторые источники. Показаны сохранённые данные.";
+"No updates found" = "Нет обновлений";
+"Updates are checked for imported apps only." = "Проверяются только импортированные приложения.";
+"Last successful refresh" = "Успешное обновление";
+"Last attempt" = "Последняя попытка";
+"Request duration" = "Время запроса";
+"Unrecognized source format" = "Неизвестный формат источника";
+"Edit source URL" = "Изменить URL источника";
+"Save" = "Сохранить";
+"Source changed or removed" = "Источник изменён или удалён";
