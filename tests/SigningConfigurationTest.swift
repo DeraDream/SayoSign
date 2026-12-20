@@ -28,6 +28,15 @@ struct SigningConfigurationTest {
             defaults.removePersistentDomain(forName: suite)
         }
         var c = SigningConfiguration()
+        for remove in [true, false] {
+            c.removePlugins = remove
+            let data = try JSONEncoder().encode(c)
+            let legacy = try JSONDecoder().decode(SigningConfiguration.self, from: data)
+            precondition(legacy.effectiveExtensionMode == (remove ? .remove : .automatic))
+        }
+        c.extensionMode = .preserve
+        c.extensionProfiles = ["dev.test.widget": "SigningAssets/widget.mobileprovision"]
+        precondition(c.references.contains("SigningAssets/widget.mobileprovision"))
         func output() throws -> String { try c.outputName(app: "A/B", version: "2", id: "dev.test") }
         let initial = try output()
         precondition(initial == "A-B_2.ipa")

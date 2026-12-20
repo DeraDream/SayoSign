@@ -171,6 +171,10 @@ enum SayoCore {
 
     static func profileDetails(_ data: Data) -> ProfileDetails? {
         guard let p = profilePlist(data) else { return nil }
+        return profileDetails(p)
+    }
+
+    static func profileDetails(_ p: [String: Any]) -> ProfileDetails {
         let ents = p["Entitlements"] as? [String: Any] ?? [:]
         let groups = ents["com.apple.security.application-groups"] as? [String]
         let teams = p["TeamIdentifier"] as? [String] ?? []
@@ -274,7 +278,7 @@ enum SayoCore {
         var manageAppGroups = false
         var injections: [URL] = []
         var hookFramework: URL?
-        var removePlugins = false
+        var extensions = ExtensionSigning()
         var removeWatch = false
         var removeURLSchemes = false
         var fileSharing = false
@@ -286,6 +290,13 @@ enum SayoCore {
 
     static func signApp(app: URL, profile: Data, identity: Identity, options o: SignOptions,
                         progress: @escaping (Double, String) -> Void) throws {
+        let preserved: [ExtensionSigning.Item]
+        do {
+            preserved = try o.extensions.prepare(app: app, requested: o.bundleID, profile: profile,
+                                                 certificate: identity.certificate)
+        } catch {
+            throw ExtensionSigning.Failure(reason: error.localizedDescription)
+        }
         let chain = appleChain(identity.certificate)
         let keyBox = KeyBox(identity.key)
         let keyCtx = Unmanaged.passRetained(keyBox).toOpaque()
@@ -347,7 +358,8 @@ enum SayoCore {
         opts.inject_paths = injectPtrs
         opts.inject_count = o.injections.count
         opts.hook_framework_path = o.hookFramework.flatMap { cstr($0.path) }
-        opts.remove_plugins = o.removePlugins ? 1 : 0
+        opts.remove_plugins = o.extensions.mode == .remove ? 1 : 0
+        opts.preserve_plugins = preserved.isEmpty ? 0 : 1
         opts.remove_watch = o.removeWatch ? 1 : 0
         opts.remove_url_schemes = o.removeURLSchemes ? 1 : 0
         opts.file_sharing = o.fileSharing ? 1 : 0
@@ -358,5 +370,12 @@ enum SayoCore {
             sayo_sign_app(app.path, raw.bindMemory(to: UInt8.self).baseAddress, profile.count, &id, &opts, progressThunk, pctx)
         }
         if rc != 0 { throw SayoError.last("Signing failed") }
+        for item in preserved {
+            let info = NSDictionary(contentsOf: item.url.appendingPathComponent("Info.plist"))
+            guard info?["CFBundleIdentifier"] as? String == item.finalID,
+                  try Data(contentsOf: item.url.appendingPathComponent("embedded.mobileprovision")) == item.profile?.data,
+                  FileManager.default.fileExists(atPath: item.url.appendingPathComponent("_CodeSignature/CodeResources").path)
+            else { throw SayoError(LF("Invalid extension: %@", item.finalID)) }
+        }
     }
 }

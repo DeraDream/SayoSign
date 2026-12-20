@@ -260,6 +260,150 @@ final class AppGroupEditorTests: XCTestCase {
 // MARK: - Signing pipeline
 
 final class AppGroupSigningTests: XCTestCase {
+    private let hostID = "com.sayosign.appgroups.fixture"
+
+    func testAutomaticAndPreserveWithExplicitProfileAndRemoveWithWildcard() throws {
+        let identity = try AppGroupFixture.makeIdentity()
+        let ext = AppGroupFixture.profile(appID: "TESTTEAM01.\(hostID).widget", groups: ["group.widget"], cert: identity.certificate)
+        for mode in [AppExtensionMode.automatic, .remove, .preserve] {
+            let pattern = mode == .remove ? "*" : hostID
+            let main = AppGroupFixture.profile(appID: "TESTTEAM01.\(pattern)", groups: nil, cert: identity.certificate)
+            let app = try AppGroupFixture.makeApp(mainProfile: main, extensionProfile: ext)
+            defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent().deletingLastPathComponent()) }
+            var options = SayoCore.SignOptions()
+            options.extensions.mode = mode
+            let extra = app.deletingLastPathComponent().appendingPathComponent("extra.plist")
+            try PropertyListSerialization.data(fromPropertyList: ["host-only": true], format: .xml, options: 0).write(to: extra)
+            options.entitlements = extra
+            try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }
+            let widget = app.appendingPathComponent("PlugIns/Widget.appex")
+            XCTAssertEqual(FileManager.default.fileExists(atPath: widget.path), mode == .preserve)
+            if mode == .preserve {
+                let ents = try AppGroupFixture.entitlements(in: widget.appendingPathComponent("Widget"))
+                XCTAssertEqual(ents.xml["com.apple.security.application-groups"] as? [String], ["group.widget"])
+                XCTAssertNil(ents.xml["host-only"])
+                XCTAssertEqual(try Data(contentsOf: widget.appendingPathComponent("embedded.mobileprovision")), ext)
+            }
+        }
+    }
+
+    func testExtensionMatchesRenamedIDAndManualSelectionIsBinding() throws {
+        let identity = try AppGroupFixture.makeIdentity()
+        let main = AppGroupFixture.profile(appID: "TESTTEAM01.dev.renamed", groups: nil, cert: identity.certificate)
+        let old = AppGroupFixture.profile(appID: "TESTTEAM01.\(hostID).widget", groups: nil, cert: identity.certificate)
+        let valid = AppGroupFixture.profile(appID: "TESTTEAM01.dev.renamed.widget", groups: nil, cert: identity.certificate)
+        let app = try AppGroupFixture.makeApp(mainProfile: main, extensionProfile: old)
+        defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent().deletingLastPathComponent()) }
+        let candidate = app.deletingLastPathComponent().appendingPathComponent("Widget.mobileprovision")
+        try valid.write(to: candidate)
+        let embedded = app.appendingPathComponent("PlugIns/Widget.appex/embedded.mobileprovision")
+        let manual = try SigningAssets.store(embedded)
+        defer { try? FileManager.default.removeItem(at: manual.deletingLastPathComponent()) }
+        var options = SayoCore.SignOptions()
+        options.extensions.mode = .preserve
+        options.extensions.certificateProfiles = [candidate]
+        options.extensions.selected[hostID + ".widget"] = SigningAssets.key(manual)
+        XCTAssertThrowsError(try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }) {
+            XCTAssertTrue($0.localizedDescription.contains("dev.renamed.widget"))
+        }
+        XCTAssertEqual(try Data(contentsOf: embedded), old)
+        options.extensions.selected = [:]
+        try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }
+        XCTAssertEqual(try Data(contentsOf: embedded), valid)
+        let ents = try AppGroupFixture.entitlements(in: app.appendingPathComponent("PlugIns/Widget.appex/Widget"))
+        XCTAssertEqual(ents.xml["application-identifier"] as? String, "TESTTEAM01.dev.renamed.widget")
+    }
+
+    func testMultipleExtensionsAreCheckedBeforeAnyProfileIsReplaced() throws {
+        let identity = try AppGroupFixture.makeIdentity()
+        func profile(_ suffix: String) -> Data {
+            AppGroupFixture.profile(appID: "TESTTEAM01.\(hostID)\(suffix)", groups: nil, cert: identity.certificate)
+        }
+        let main = profile("")
+        let app = try AppGroupFixture.makeApp(mainProfile: main, extensionProfile: main)
+        let root = app.deletingLastPathComponent().deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let widget = app.appendingPathComponent("PlugIns/Widget.appex")
+        let share = app.appendingPathComponent("Extensions/Share.appex")
+        let fm = FileManager.default
+        try fm.createDirectory(at: share.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.copyItem(at: widget, to: share)
+        let info = ["CFBundleIdentifier": hostID + ".share", "CFBundleExecutable": "Widget"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+            .write(to: share.appendingPathComponent("Info.plist"))
+        let file = "embedded.mobileprovision"
+        try fm.removeItem(at: widget.appendingPathComponent(file))
+        let source = root.appendingPathComponent("Share.mobileprovision")
+        let shareData = profile(".share")
+        try shareData.write(to: source)
+        let saved = try SigningAssets.store(source)
+        defer { try? fm.removeItem(at: saved.deletingLastPathComponent()) }
+        var options = SayoCore.SignOptions()
+        options.extensions.mode = .preserve
+        options.extensions.selected[hostID + ".share"] = SigningAssets.key(saved)
+        XCTAssertThrowsError(try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }) {
+            XCTAssertTrue($0 is ExtensionSigning.Failure)
+            XCTAssertTrue($0.localizedDescription.contains(self.hostID + ".widget"))
+        }
+        XCTAssertEqual(try Data(contentsOf: share.appendingPathComponent(file)), main)
+        XCTAssertFalse(fm.fileExists(atPath: widget.appendingPathComponent(file).path))
+        try profile(".widget").write(to: widget.appendingPathComponent(file))
+        try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }
+        XCTAssertEqual(try Data(contentsOf: share.appendingPathComponent(file)), shareData)
+    }
+
+    func testPreserveUsesAuthorizedWildcardButDoesNotProvisionAppleIDExtensions() throws {
+        let identity = try AppGroupFixture.makeIdentity()
+        let main = AppGroupFixture.profile(appID: "TESTTEAM01.com.sayosign.*", groups: nil, cert: identity.certificate)
+        let app = try AppGroupFixture.makeApp(mainProfile: main, extensionProfile: Data())
+        defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent().deletingLastPathComponent()) }
+        var options = SayoCore.SignOptions()
+        options.extensions = ExtensionSigning(mode: .preserve, appleID: true)
+        XCTAssertThrowsError(try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in })
+        options.extensions.appleID = false
+        options.bundleID = "copy"
+        try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }
+        let ents = try AppGroupFixture.entitlements(in: app.appendingPathComponent("PlugIns/Widget.appex/Widget"))
+        XCTAssertEqual(ents.xml["application-identifier"] as? String, "TESTTEAM01.com.sayosign.copy.widget")
+    }
+
+    func testNoExtensionsBypassPreservationAndAppleIDRestrictions() throws {
+        let identity = try AppGroupFixture.makeIdentity()
+        let main = AppGroupFixture.profile(appID: "TESTTEAM01.*", groups: nil, cert: identity.certificate)
+        for id in ["", "dev.renamed"] {
+            let app = try AppGroupFixture.makeApp(mainProfile: main, extensionProfile: main)
+            defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent().deletingLastPathComponent()) }
+            try FileManager.default.removeItem(at: app.appendingPathComponent("PlugIns"))
+            var options = SayoCore.SignOptions()
+            options.bundleID = id
+            options.extensions = ExtensionSigning(mode: .preserve, appleID: true)
+            try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }
+            let ents = try AppGroupFixture.entitlements(in: app.appendingPathComponent("Test"))
+            XCTAssertEqual(ents.xml["application-identifier"] as? String, "TESTTEAM01." + (id.isEmpty ? hostID : id))
+        }
+    }
+
+    func testExtensionProfileRejectsWrongCertificateTeamAndWildcardPrefix() throws {
+        let der = Data([1, 2, 3])
+        let data = AppGroupFixture.profile(appID: "TESTTEAM01.com.example.*", groups: nil, cert: der)
+        let profile = try XCTUnwrap(ExtensionSigning.Profile(data))
+        let id = "com.example.app.widget"
+        XCTAssertNil(profile.issue(for: id, team: "TESTTEAM01", certificate: der, device: ""))
+        XCTAssertNotNil(profile.issue(for: "com.example2.app.widget", team: "TESTTEAM01", certificate: der, device: ""))
+        XCTAssertNotNil(profile.issue(for: id, team: "OTHER", certificate: der, device: ""))
+        XCTAssertNotNil(profile.issue(for: id, team: "TESTTEAM01", certificate: Data(), device: ""))
+        var plist = try XCTUnwrap(SayoCore.profilePlist(data))
+        func revised() throws -> ExtensionSigning.Profile {
+            let bytes = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            return try XCTUnwrap(ExtensionSigning.Profile(bytes))
+        }
+        plist["ProvisionedDevices"] = ["ABC"]
+        XCTAssertNotNil(try revised().issue(for: id, team: "TESTTEAM01", certificate: der, device: "XYZ"))
+        XCTAssertNil(try revised().issue(for: id, team: "TESTTEAM01", certificate: der, device: "abc"))
+        plist["ExpirationDate"] = Date(timeIntervalSince1970: 1)
+        XCTAssertNotNil(try revised().issue(for: id, team: "TESTTEAM01", certificate: der, device: ""))
+    }
+
     func testSignsMainAppAndExtensionWithTheirOwnAppGroups() throws {
         let identity = try AppGroupFixture.makeIdentity()
         let mainProfile = AppGroupFixture.profile(

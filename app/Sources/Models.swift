@@ -61,6 +61,7 @@ struct StoredCertificate: Codable, Identifiable, Hashable {
     var revokedAt: Date?
     var fromAppleID: Bool
 
+    var profileURL: URL { Paths.certificates.appendingPathComponent(id.uuidString).appendingPathComponent(profileFile) }
     var expires: Date { min(details.notAfter, profile.expiration) }
     var daysLeft: Int { max(0, Calendar.current.dateComponents([.day], from: Date(), to: expires).day ?? 0) }
     var isExpired: Bool { expires < Date() }

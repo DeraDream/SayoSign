@@ -1,6 +1,10 @@
 import Foundation
 import Combine
 
+enum AppExtensionMode: String, Codable {
+    case automatic, preserve, remove
+}
+
 struct SigningConfiguration: Codable, Equatable {
     var name = "", bundleID = "", version = "", build = "", minIOS = ""
     var keepOwnID = true
@@ -10,6 +14,12 @@ struct SigningConfiguration: Codable, Equatable {
     var entitlements: String?
     var groups: [String]?
     var removePlugins = false, removeWatch = true, removeSchemes = false
+    // Older presets and the global removal preference only supply removePlugins.
+    var extensionMode: AppExtensionMode?
+    var extensionProfiles: [String: String]? // original Bundle ID -> SigningAssets key
+    var effectiveExtensionMode: AppExtensionMode {
+        extensionMode ?? (removePlugins ? .remove : .automatic)
+    }
     var fileSharing = false, inside = false, install = false
     var compression: Int?
     var filename = ""
@@ -62,12 +72,14 @@ struct SigningConfiguration: Codable, Equatable {
         var p = self
         p.resetBasic()
         if naming != .custom { p.naming = naming }
-        if !includeAssets { p.plugins = []; p.entitlements = nil; p.groups = nil }
+        if !includeAssets { p.plugins = []; p.entitlements = nil; p.groups = nil; p.extensionProfiles = nil }
         if !includeCertificate { p.certificate = nil }
         return p
     }
 
-    var references: Set<String> { Set(plugins + [icon, entitlements].compactMap { $0 }) }
+    var references: Set<String> {
+        Set(plugins + [icon, entitlements].compactMap { $0 }).union((extensionProfiles ?? [:]).values)
+    }
 }
 
 struct SigningRecord: Codable, Identifiable {

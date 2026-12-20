@@ -19,7 +19,8 @@ struct SignView: View {
     @State private var appGroupsManaged = false
     @State private var newAppGroup = ""
     @State private var appGroupIssue: AppGroupAddIssue?
-    @State private var removePlugins = false
+    @State private var extensionMode = AppExtensionMode.automatic
+    @State private var extensionProfiles: [String: String] = [:]
     @State private var removeWatch = true
     @State private var removeSchemes = false
     @State private var fileSharing = false
@@ -63,6 +64,11 @@ struct SignView: View {
 
     var forcedBundle: String? { keepOwnID ? nil : explicitBundle }
 
+    private var requestedBundle: String {
+        let requested = forcedBundle ?? bundleID.trimmingCharacters(in: .whitespaces)
+        return requested.isEmpty && keepOwnID && explicitBundle != nil ? app.bundleID : requested
+    }
+
     var stageIndex: Int {
         switch stage {
         case "copy": return 0
@@ -100,6 +106,8 @@ struct SignView: View {
                                 VStack(spacing: 16) {
                                     appGroupsSection
                                     tweaksSection
+                                    ExtensionSigningView(app: app, certificate: cert, requested: requestedBundle,
+                                                         mode: $extensionMode, selected: $extensionProfiles, notice: $notice)
                                     optionsSection
                                 }
                             }
@@ -376,8 +384,8 @@ struct SignView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: L("App"), subtitle: explicitBundle.map { fb in
                 keepOwnID
-                    ? LF("This profile is made for %@. The app keeps its own bundle ID, so several apps can be installed side by side; app extensions are removed.", fb)
-                    : LF("This profile only allows %@, the bundle ID will be replaced and app extensions removed.", fb)
+                    ? LF("This profile only allows %@.", fb)
+                    : LF("The bundle ID will be replaced with %@.", fb)
                         + (fb.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") == .orderedSame
                            ? "\n\n⚠️ " + L("SayoSign itself has this bundle ID. An app signed with this certificate cannot be installed while SayoSign uses the same ID.")
                            : "")
@@ -385,7 +393,6 @@ struct SignView: View {
             VStack(spacing: 0) {
                 if explicitBundle != nil {
                     ToggleRow(title: L("Keep the app's own bundle ID"),
-                              subtitle: L("Keeps extensions and side-by-side installs"),
                               symbol: "number.square.fill",
                               isOn: $keepOwnID)
                     DividerSoft()
@@ -660,8 +667,6 @@ struct SignView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: L("Options"))
             VStack(spacing: 0) {
-                ToggleRow(title: L("Remove app extensions"), symbol: "puzzlepiece.extension.fill", isOn: $removePlugins)
-                DividerSoft()
                 ToggleRow(title: L("Remove Apple Watch app"), symbol: "applewatch", isOn: $removeWatch)
                 DividerSoft()
                 ToggleRow(title: L("Remove URL schemes"), symbol: "link", isOn: $removeSchemes)
@@ -920,8 +925,7 @@ struct SignView: View {
         stage = "copy"
         defer { signing = false }
         var opts = SayoCore.SignOptions()
-        opts.bundleID = forcedBundle ?? bundleID.trimmingCharacters(in: .whitespaces)
-        if opts.bundleID.isEmpty && keepOwnID && explicitBundle != nil { opts.bundleID = app.bundleID }
+        opts.bundleID = requestedBundle
         opts.displayName = name.trimmingCharacters(in: .whitespaces)
         opts.appGroups = appGroups.requested
         opts.manageAppGroups = appGroupsManaged
@@ -930,7 +934,7 @@ struct SignView: View {
         opts.minIOS = minIOS.trimmingCharacters(in: .whitespaces)
         opts.iconPNG = iconURL
         opts.entitlements = entitlements
-        opts.removePlugins = removePlugins
+        opts.extensions = state.extensionOptions(mode: extensionMode, selected: extensionProfiles, certificate: c)
         opts.removeWatch = removeWatch
         opts.removeURLSchemes = removeSchemes
         opts.fileSharing = fileSharing
@@ -950,7 +954,12 @@ struct SignView: View {
             }
             if config.install && !inside { await install(result) }
         } catch let caught {
-            signingError = caught.localizedDescription
+            if caught is ExtensionSigning.Failure {
+                advanced = true
+                notice = caught.localizedDescription
+            } else {
+                signingError = caught.localizedDescription
+            }
             Haptics.error()
         }
     }
@@ -979,7 +988,9 @@ private extension SignView {
         c.certificate = cert?.id; c.plugins = tweaks.map(SigningAssets.key)
         c.entitlements = entitlements.map(SigningAssets.key)
         c.groups = appGroupsManaged ? appGroups.requested : nil
-        c.removePlugins = removePlugins; c.removeWatch = removeWatch
+        c.extensionMode = extensionMode
+        c.extensionProfiles = extensionMode == .preserve && !extensionProfiles.isEmpty ? extensionProfiles : nil
+        c.removePlugins = extensionMode == .remove; c.removeWatch = removeWatch
         c.removeSchemes = removeSchemes; c.fileSharing = fileSharing; c.inside = inside
         return c
     }
@@ -1039,7 +1050,8 @@ private extension SignView {
                 iconURL = icon; iconImage = image; packing.filename = c.filename
             }
             packing.naming = c.naming; packing.compression = c.compression; packing.install = c.install
-            removePlugins = c.removePlugins; removeWatch = c.removeWatch
+            extensionMode = c.effectiveExtensionMode; extensionProfiles = c.extensionProfiles ?? [:]
+            removeWatch = c.removeWatch
             removeSchemes = c.removeSchemes; fileSharing = c.fileSharing; inside = c.inside
             tweaks = files; entitlements = perms
             reloadAppGroups()

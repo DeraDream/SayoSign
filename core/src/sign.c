@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 static const char *SUBSTRATE_PATHS[] = {
@@ -38,6 +39,7 @@ typedef struct {
     sayo_progress_fn progress;
     void *pctx;
     size_t done, total;
+    bool preserve_plugins;
 } sctx;
 
 static int find_xml(const uint8_t *p, size_t n, const uint8_t **start, size_t *len) {
@@ -250,6 +252,30 @@ static int build_root_app_groups(pl_node *ents, const pl_node *profile_ents, con
     return 0;
 }
 
+/* A wildcard is only valid at the end of the authorized prefix. */
+static bool extension_profile_matches(const pl_node *prof, const char *appid, const char *bundle_id) {
+    const char *dot = appid ? strchr(appid, '.') : NULL;
+    if (!dot || dot == appid || !dot[1] || !*bundle_id) return false;
+    const char *pattern = dot + 1, *star = strchr(appid, '*');
+    if (star) {
+        if (star < pattern || star[1] || (star != pattern && star[-1] != '.') ||
+            strncmp(pattern, bundle_id, (size_t)(star - pattern))) return false;
+    } else if (strcmp(pattern, bundle_id)) return false;
+
+    const pl_node *expiry = pl_get(prof, "ExpirationDate");
+    struct tm utc = { 0 };
+    int parsed = 0;
+    if (!expiry || expiry->type != PL_DATE || !expiry->str ||
+        sscanf(expiry->str, "%4d-%2d-%2dT%2d:%2d:%2dZ%n", &utc.tm_year, &utc.tm_mon, &utc.tm_mday,
+               &utc.tm_hour, &utc.tm_min, &utc.tm_sec, &parsed) != 6 || parsed != 20 || expiry->str[parsed]) return false;
+    utc.tm_year -= 1900;
+    utc.tm_mon--;
+    time_t valid_until = timegm(&utc);
+    char normalized[32];
+    return valid_until > time(NULL) && strftime(normalized, sizeof normalized, "%Y-%m-%dT%H:%M:%SZ", &utc) &&
+           !strcmp(expiry->str, normalized);
+}
+
 /// Loads the effective provisioning profile for an embedded bundle. Apple
 /// extensions normally carry their own profile and entitlements; preserving
 /// and validating that file is what keeps the main app's App Groups from being
@@ -261,7 +287,8 @@ static pl_node *load_nested_profile_ents(sctx *c, const char *dir, const char *b
     sayo_buf pb, px;
     sayo_buf_init(&pb);
     sayo_buf_init(&px);
-    if (sayo_read_file(pp, &pb)) {
+    bool preserve = c->preserve_plugins && ends_with(dir, ".appex");
+    if ((preserve && !is_file(pp)) || sayo_read_file(pp, &pb)) {
         sayo_set_error("missing embedded provisioning profile for %s", bundle_id);
         sayo_buf_free(&pb);
         return NULL;
@@ -311,7 +338,12 @@ static pl_node *load_nested_profile_ents(sctx *c, const char *dir, const char *b
         return NULL;
     }
     const char *profile_appid = pl_get_str(pents, "application-identifier");
-    if (profile_appid && *profile_appid && !strchr(profile_appid, '*')) {
+    if (preserve && !extension_profile_matches(prof, profile_appid, bundle_id)) {
+        sayo_set_error("expired or mismatched provisioning profile for %s; choose another profile or use Automatic", bundle_id);
+        pl_free(prof);
+        return NULL;
+    }
+    if (!preserve && profile_appid && *profile_appid && !strchr(profile_appid, '*')) {
         const char *dot = strchr(profile_appid, '.');
         const char *profile_bundle = dot ? dot + 1 : profile_appid;
         if (strcmp(profile_bundle, bundle_id)) {
@@ -326,7 +358,7 @@ static pl_node *load_nested_profile_ents(sctx *c, const char *dir, const char *b
         sayo_set_error("out of memory");
         return NULL;
     }
-    merge_extra_entitlements(base, c->extra_ents, false);
+    if (!preserve) merge_extra_entitlements(base, c->extra_ents, false);
     if (validate_group_array(pl_get(base, APP_GROUPS_KEY), bundle_id)) {
         pl_free(base);
         return NULL;
@@ -356,7 +388,10 @@ static pl_node *bundle_ents(sctx *c, const char *dir, const char *bundle_id, boo
     if (prof_appid && *prof_appid && !strchr(prof_appid, '*')) {
         snprintf(appid, sizeof appid, "%s", prof_appid);
     } else {
-        snprintf(appid, sizeof appid, "%s.%s", c->team, bundle_id);
+        /* An App ID prefix need not be the team ID. */
+        const char *dot = c->preserve_plugins && ends_with(dir, ".appex") && prof_appid ? strchr(prof_appid, '.') : NULL;
+        if (dot) snprintf(appid, sizeof appid, "%.*s.%s", (int)(dot - prof_appid), prof_appid, bundle_id);
+        else snprintf(appid, sizeof appid, "%s.%s", c->team, bundle_id);
     }
     pl_set(base, "application-identifier", pl_new_str(appid));
 
@@ -533,17 +568,19 @@ static void rename_nested(const char *dir, const char *old_main, const char *new
     sl_free(&machos);
 }
 
-static void copy_provision(const char *dir, const uint8_t *prov, size_t len, bool overwrite) {
+static void copy_provision(const char *dir, const uint8_t *prov, size_t len, bool overwrite, bool preserve_plugins) {
     char p[4096];
     path_join(p, sizeof p, dir, "embedded.mobileprovision");
     if (overwrite || !is_file(p)) sayo_write_file(p, prov, len);
     strlist bundles = { 0 }, machos = { 0 };
     collect(dir, "", &bundles, &machos);
     for (size_t i = 0; i < bundles.count; i++) {
-        if (!ends_with(bundles.items[i], ".appex") && !ends_with(bundles.items[i], ".app")) continue;
+        /* Never fill a missing extension profile with the host's in preserve mode. */
+        bool extension = ends_with(bundles.items[i], ".appex");
+        if (extension ? preserve_plugins : !ends_with(bundles.items[i], ".app")) continue;
         char sub[4096];
         path_join(sub, sizeof sub, dir, bundles.items[i]);
-        copy_provision(sub, prov, len, false);
+        copy_provision(sub, prov, len, false, preserve_plugins);
     }
     sl_free(&bundles);
     sl_free(&machos);
@@ -751,7 +788,8 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
 
     char pp[4096];
     path_join(pp, sizeof pp, app, "PlugIns");
-    if (o->remove_plugins || (!wildcard && is_dir(pp))) {
+    bool preserve_plugins = o->preserve_plugins && !o->remove_plugins;
+    if (o->remove_plugins || (!preserve_plugins && !wildcard && is_dir(pp))) {
         rmtree(pp);
         path_join(pp, sizeof pp, app, "Extensions");
         rmtree(pp);
@@ -769,8 +807,8 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
         if (o->inject_count && inject(app, exe_path, o)) { pl_free(root_ents); pl_free(extra); return -1; }
     }
 
-    copy_provision(app, provision, provision_len, true);
-    sctx c = { root_ents, extra, team, id, progress, pctx, 0, count_macho(app) };
+    copy_provision(app, provision, provision_len, true, preserve_plugins);
+    sctx c = { root_ents, extra, team, id, progress, pctx, 0, count_macho(app), preserve_plugins };
     int rc = sign_bundle(&c, app, true, true);
     pl_free(root_ents);
     pl_free(extra);

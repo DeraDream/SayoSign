@@ -65,6 +65,9 @@ typedef struct {
     int min_ios_override;
     const char *min_ios;
     int compression_level;
+    /* Opt in only after matching and staging each .appex profile. Zero keeps
+     * the original automatic policy; explicit remove_plugins takes priority. */
+    int preserve_plugins;
 } sayo_sign_options;
 
 typedef void (*sayo_progress_fn)(void *ctx, double fraction, const char *stage);

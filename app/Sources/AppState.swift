@@ -532,10 +532,18 @@ final class AppState: ObservableObject {
         return details.authorizedAppGroups
     }
 
+    func extensionOptions(mode: AppExtensionMode, selected: [String: String], certificate: StoredCertificate?) -> ExtensionSigning {
+        guard mode == .preserve else { return ExtensionSigning(mode: mode) }
+        let profiles = certificates.filter { !$0.fromAppleID && $0.id != certificate?.id }.map(\.profileURL)
+        return ExtensionSigning(mode: mode, selected: selected, certificateProfiles: profiles,
+                                deviceID: settings.udid.trimmingCharacters(in: .whitespacesAndNewlines),
+                                appleID: certificate?.fromAppleID == true, revoked: certificate?.ocsp == .revoked)
+    }
+
     func certificateFiles(_ c: StoredCertificate) -> (p12: Data, profile: Data, password: String)? {
         let dir = Paths.certificates.appendingPathComponent(c.id.uuidString)
         guard let p = try? Data(contentsOf: dir.appendingPathComponent(c.p12File)),
-              let m = try? Data(contentsOf: dir.appendingPathComponent(c.profileFile)) else { return nil }
+              let m = try? Data(contentsOf: c.profileURL) else { return nil }
         return (p, m, Keychain.get("p12." + c.id.uuidString) ?? "")
     }
 
@@ -688,6 +696,9 @@ final class AppState: ObservableObject {
         let ident = try self.identity(for: c)
         var profile: Data
         if c.fromAppleID {
+            if opts.extensions.mode == .preserve, try !ExtensionSigning.scan(src).isEmpty {
+                throw ExtensionSigning.Failure(reason: L(ExtensionSigning.appleIDNotice))
+            }
             progress(0.02, L("Requesting profile from Apple"))
             let wanted = opts.bundleID.isEmpty ? app.bundleID : opts.bundleID
             let (p, finalID) = try await AppleAccount.profile(for: c, bundleID: wanted, name: appName, anisetteURL: settings.anisetteURL)
