@@ -26,7 +26,7 @@ struct AppleIDView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                SayoBackground(accent: Theme.lilac)
+                SayoBackground()
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 18) {
                         topBar
@@ -102,22 +102,24 @@ struct AppleIDView: View {
         .padding(.top, 6)
     }
 
+    @Environment(\.sayoAccent) private var accent
+
     private var stepRail: some View {
         HStack(spacing: 0) {
             ForEach(Array([L("Account"), L("Verification"), L("Team")].enumerated()), id: \.offset) { index, title in
                 HStack(spacing: 6) {
                     ZStack {
                         Circle()
-                            .fill(index <= step ? AnyShapeStyle(Theme.inkGradient) : AnyShapeStyle(Theme.surfaceInset))
+                            .fill(index <= step ? accent.fill : Theme.surfaceInset)
                             .frame(width: 22, height: 22)
                         if index < step {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(.white)
+                                .foregroundColor(accent.onFill)
                         } else {
                             Text("\(index + 1)")
                                 .font(.system(size: 10, weight: .bold, design: .rounded))
-                                .foregroundColor(index == step ? .white : Theme.textTertiary)
+                                .foregroundColor(index == step ? accent.onFill : Theme.textTertiary)
                         }
                     }
                     Text(title)
@@ -600,7 +602,7 @@ struct AppleAccountView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                SayoBackground(accent: Theme.lilac)
+                SayoBackground()
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 16) {
                         topBar

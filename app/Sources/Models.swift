@@ -118,6 +118,7 @@ struct AppSettings: Codable, Equatable {
     var appleIDTeam = ""
     /// 0 = follow the system, 1 = light, 2 = black.
     var appearance = 0
+    var accentHex = AccentPalette.defaultHex
     /// Manifest service (a Cloudflare Worker) for installing without the local CA profile.
     /// Empty: use the on-device HTTPS server and its one-time profile.
     var manifestService = AppSettings.defaultManifestService
@@ -146,6 +147,9 @@ struct AppSettings: Codable, Equatable {
         udid = (try? c.decodeIfPresent(String.self, forKey: .udid)) ?? d.udid
         appleIDTeam = (try? c.decodeIfPresent(String.self, forKey: .appleIDTeam)) ?? d.appleIDTeam
         appearance = (try? c.decodeIfPresent(Int.self, forKey: .appearance)) ?? d.appearance
+        if let hex = try? c.decode(String.self, forKey: .accentHex), let palette = AccentPalette(hex) {
+            accentHex = palette.hex
+        }
         manifestService = (try? c.decodeIfPresent(String.self, forKey: .manifestService)) ?? d.manifestService
         installMethod = (try? c.decodeIfPresent(Int.self, forKey: .installMethod)) ?? d.installMethod
         tunnelAddress = (try? c.decodeIfPresent(String.self, forKey: .tunnelAddress)) ?? d.tunnelAddress

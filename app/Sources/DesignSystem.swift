@@ -177,6 +177,7 @@ struct SearchField: View {
 // MARK: - Segmented control
 
 struct SayoSegmentedControl: View {
+    @Environment(\.sayoAccent) private var accent
     @Binding var selection: Int
     let items: [(title: String, count: Int?)]
     @Namespace private var ns
@@ -203,16 +204,16 @@ struct SayoSegmentedControl: View {
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(selection == index ? Color.white.opacity(0.22) : Theme.surfaceInset))
-                                .foregroundColor(selection == index ? .white.opacity(0.9) : Theme.textTertiary)
+                                .foregroundColor(selection == index ? accent.onFill : Theme.textTertiary)
                         }
                     }
-                    .foregroundColor(selection == index ? .white : Theme.textSecondary)
+                    .foregroundColor(selection == index ? accent.onFill : Theme.textSecondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                     .background {
                         if selection == index {
                             RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                                .fill(Theme.inkGradient)
+                                .fill(accent.fill)
                                 .matchedGeometryEffect(id: "segment", in: ns)
                                 .shadow(color: Theme.rose.opacity(0.22), radius: 9, y: 4)
                         }
@@ -366,7 +367,7 @@ struct ProgressRing: View {
             Circle().stroke(track.opacity(0.55), lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: max(0.001, min(1, progress)))
-                .stroke(Theme.inkGradient, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(Theme.coral, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.spring(response: 0.5, dampingFraction: 0.85), value: progress)
         }
@@ -595,6 +596,7 @@ struct SayoLabeledField: View {
 }
 
 struct AppearanceOption: View {
+    @Environment(\.sayoAccent) private var accent
     let title: String
     let symbol: String
     let selected: Bool
@@ -614,12 +616,12 @@ struct AppearanceOption: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundColor(selected ? .white : Theme.textSecondary)
+            .foregroundColor(selected ? accent.onFill : Theme.textSecondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 13)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                    .fill(selected ? AnyShapeStyle(Theme.inkGradient) : AnyShapeStyle(Theme.surfaceInset.opacity(0.55)))
+                    .fill(selected ? accent.fill : Theme.surfaceInset)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
@@ -633,6 +635,7 @@ struct AppearanceOption: View {
 }
 
 struct LanguageRow: View {
+    @Environment(\.sayoAccent) private var accent
     let language: AppLanguage
     let selected: Bool
     var accessibilityID: String = ""
@@ -646,11 +649,11 @@ struct LanguageRow: View {
             HStack(spacing: 12) {
                 ZStack {
                     Circle()
-                        .fill(selected ? AnyShapeStyle(Theme.inkGradient) : AnyShapeStyle(Theme.surfaceInset))
+                        .fill(selected ? accent.fill : Theme.surfaceInset)
                         .frame(width: 34, height: 34)
                     Text(language.initial)
                         .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundColor(selected ? .white : Theme.textSecondary)
+                        .foregroundColor(selected ? accent.onFill : Theme.textSecondary)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(language.nativeName)

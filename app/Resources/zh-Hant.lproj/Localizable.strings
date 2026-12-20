@@ -533,4 +533,16 @@
 "Unrecognized source format" = "無法辨識軟體源格式";
 "Edit source URL" = "編輯軟體源網址";
 "Save" = "儲存";
+"Accent color" = "強調色";
+"Buttons, links and selections" = "用於按鈕、連結和選取項目";
+"Color preview" = "顏色預覽";
+"Custom color" = "自訂顏色";
+"HEX color" = "HEX 色碼";
+"Enter six hexadecimal digits (0–9, A–F)." = "請輸入 6 位色碼（0–9、A–F）。";
+"Color picker" = "從調色盤選取";
+"Preset colors" = "常用色";
+"Restore default color" = "回復預設強調色";
+"Discard color changes?" = "放棄尚未儲存的顏色變更？";
+"Discard changes" = "放棄變更";
+"Keep editing" = "繼續編輯";
 "Source changed or removed" = "軟體源已變更或已刪除，請返回列表查看。";

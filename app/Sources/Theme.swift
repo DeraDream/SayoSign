@@ -3,9 +3,7 @@ import UIKit
 
 // MARK: - SayoSign design tokens
 //
-// "Ink & Ribbon": warm porcelain surfaces in light mode, deep plum ink in dark mode,
-// a coral-to-rose ribbon accent and restrained gold/lilac highlights. Everything here is
-// presentation-only: colors, type, spacing, radii, shadows and reusable styles.
+// Neutral surfaces and semantic status colors stay independent of the user's accent.
 
 enum Theme {
     // MARK: Brand
@@ -20,39 +18,30 @@ enum Theme {
         UIColor(red: r / 255, green: g / 255, blue: b / 255, alpha: 1)
     }
 
-    /// The signature SayoSign magenta.
-    static let coral = adaptive(light: rgb(211, 45, 123), dark: rgb(255, 103, 170))
-    /// A deeper burgundy-rose for contrast and gradients.
-    static let rose = adaptive(light: rgb(150, 25, 82), dark: rgb(255, 70, 142))
-    /// A soft lavender highlight.
-    static let peach = adaptive(light: rgb(224, 181, 255), dark: rgb(236, 192, 255))
-    /// The lightest lilac tint.
-    static let cream = adaptive(light: rgb(246, 236, 250), dark: rgb(37, 20, 44))
-    /// Deep burgundy used sparingly for emphasis.
-    static let ribbon = adaptive(light: rgb(101, 24, 63), dark: rgb(255, 137, 180))
+    // Legacy component names; accentColor resolves in the current view environment.
+    static let coral = Color.accentColor
+    static let rose = Color.accentColor
+    static let ribbon = Color.accentColor
+    static let peach = Color(white: 0.90)
 
     // MARK: Semantic surfaces
 
-    /// Main canvas: smoked plum.
-    static let background = adaptive(light: rgb(245, 238, 248), dark: rgb(9, 5, 13))
-    /// A slightly lifted canvas for grouped content.
-    static let backgroundRaised = adaptive(light: rgb(250, 244, 252), dark: rgb(16, 9, 22))
-    /// Smoked glass card and sheet surface.
-    static let surface = adaptive(light: UIColor(red: 1.0, green: 0.98, blue: 1.0, alpha: 0.72),
-                                  dark: UIColor(red: 0.14, green: 0.06, blue: 0.17, alpha: 0.60))
-    /// A secondary surface inside cards (fields, inset rows).
-    static let surfaceInset = adaptive(light: rgb(238, 228, 244), dark: rgb(33, 18, 41))
-    /// Floating controls such as search fields.
-    static let surfaceFloat = adaptive(light: UIColor(red: 1.0, green: 0.99, blue: 1.0, alpha: 0.86),
-                                       dark: UIColor(red: 0.12, green: 0.06, blue: 0.16, alpha: 0.82))
+    static func gray(_ light: CGFloat, _ dark: CGFloat) -> Color {
+        adaptive(light: UIColor(white: light, alpha: 1), dark: UIColor(white: dark, alpha: 1))
+    }
+    static let background = gray(0.96, 0.065)
+    static let backgroundRaised = gray(0.985, 0.095)
+    static let surface = gray(1, 0.13)
+    static let surfaceInset = gray(0.94, 0.18)
+    static let surfaceFloat = gray(1, 0.16)
 
     // MARK: Ink
 
-    static let textPrimary = adaptive(light: rgb(34, 17, 40), dark: rgb(249, 242, 252))
-    static let textSecondary = adaptive(light: rgb(112, 87, 124), dark: rgb(191, 169, 203))
-    static let textTertiary = adaptive(light: rgb(151, 128, 162), dark: rgb(144, 120, 157))
-    static let border = adaptive(light: rgb(226, 212, 235), dark: rgb(59, 36, 70))
-    static let borderStrong = adaptive(light: rgb(204, 184, 217), dark: rgb(84, 52, 101))
+    static let textPrimary = gray(0.11, 0.96)
+    static let textSecondary = gray(0.34, 0.76)
+    static let textTertiary = gray(0.43, 0.64)
+    static let border = gray(0.87, 0.23)
+    static let borderStrong = gray(0.77, 0.32)
 
     // MARK: Status
 
@@ -60,11 +49,11 @@ enum Theme {
     static let warning = adaptive(light: rgb(191, 126, 27), dark: rgb(255, 198, 110))
     static let danger = adaptive(light: rgb(198, 42, 79), dark: rgb(255, 111, 145))
     static let info = adaptive(light: rgb(105, 84, 196), dark: rgb(175, 151, 255))
-    static let lilac = adaptive(light: rgb(119, 69, 197), dark: rgb(192, 151, 255))
+    static let lilac = Color.accentColor
     static let mint = adaptive(light: rgb(39, 145, 153), dark: rgb(111, 230, 222))
     static let gold = adaptive(light: rgb(176, 129, 39), dark: rgb(241, 196, 111))
 
-    static let shadow = adaptive(light: UIColor(red: 0.25, green: 0.07, blue: 0.22, alpha: 0.12),
+    static let shadow = adaptive(light: UIColor(white: 0, alpha: 0.09),
                                  dark: UIColor(red: 0, green: 0, blue: 0, alpha: 0.44))
 
     // MARK: Gradients
@@ -78,9 +67,7 @@ enum Theme {
     static let goldGradient = LinearGradient(colors: [gold.opacity(0.95), peach.opacity(0.9)],
                                              startPoint: .topLeading, endPoint: .bottomTrailing)
     static let inkGradient = LinearGradient(
-        colors: [Color(red: 0.30, green: 0.04, blue: 0.22),
-                 Color(red: 0.43, green: 0.08, blue: 0.38),
-                 Color(red: 0.58, green: 0.18, blue: 0.62)],
+        colors: [Color(white: 0.17), Color(white: 0.30)],
         startPoint: .topLeading, endPoint: .bottomTrailing
     )
     static let soft = LinearGradient(colors: [coral.opacity(0.14), lilac.opacity(0.08)],
@@ -115,7 +102,7 @@ enum Theme {
         static func card(_ colorScheme: ColorScheme) -> (color: Color, radius: CGFloat, y: CGFloat) {
             colorScheme == .dark
                 ? (Color.black.opacity(0.34), 16, 8)
-                : (Color(red: 0.35, green: 0.16, blue: 0.21).opacity(0.08), 18, 9)
+                : (Color.black.opacity(0.08), 18, 9)
         }
     }
 }
@@ -192,45 +179,13 @@ struct BrandMark: View {
 
 // MARK: - Cards
 
-struct Card<Content: View>: View {
-    let content: Content
-    @Environment(\.colorScheme) private var scheme
-    init(@ViewBuilder _ content: () -> Content) { self.content = content() }
-
-    var body: some View {
-        content
-            .padding(Theme.Space.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                            .fill(Theme.surface.opacity(scheme == .dark ? 0.55 : 0.58))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                            .stroke(
-                                LinearGradient(colors: [Color.white.opacity(0.18),
-                                                        Theme.lilac.opacity(0.14),
-                                                        Theme.border.opacity(0.35)],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                                lineWidth: 0.9
-                            )
-                    )
-                    .shadow(color: Theme.shadow, radius: 20, y: 10)
-            )
-    }
-}
+typealias Card<Content: View> = SayoCard<Content>
 
 struct SayoCard<Content: View>: View {
     var padding: CGFloat = Theme.Space.md
-    var tint: Color? = nil
     let content: Content
-    @Environment(\.colorScheme) private var scheme
-    init(padding: CGFloat = Theme.Space.md, tint: Color? = nil, @ViewBuilder _ content: () -> Content) {
+    init(padding: CGFloat = Theme.Space.md, @ViewBuilder _ content: () -> Content) {
         self.padding = padding
-        self.tint = tint
         self.content = content()
     }
 
@@ -240,21 +195,9 @@ struct SayoCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                            .fill(tint?.opacity(0.16) ?? Theme.surface.opacity(scheme == .dark ? 0.55 : 0.58))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                            .stroke(
-                                LinearGradient(colors: [Color.white.opacity(0.18),
-                                                        Theme.lilac.opacity(0.14),
-                                                        Theme.border.opacity(0.35)],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                                lineWidth: 0.9
-                            )
-                    )
+                    .fill(Theme.surface)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                        .stroke(Theme.border, lineWidth: 0.8))
                     .shadow(color: Theme.shadow, radius: 20, y: 10)
             )
     }
@@ -289,31 +232,7 @@ struct GlassPanel<Content: View>: View {
 // MARK: - Backgrounds
 
 struct SayoBackground: View {
-    @Environment(\.colorScheme) private var scheme
-    var accent: Color = Theme.coral
-
-    var body: some View {
-        ZStack {
-            Theme.background
-            RadialGradient(colors: [accent.opacity(scheme == .dark ? 0.30 : 0.16), .clear],
-                           center: .topLeading, startRadius: 10, endRadius: 500)
-                .offset(x: -130, y: -210)
-            RadialGradient(colors: [Theme.lilac.opacity(scheme == .dark ? 0.22 : 0.10), .clear],
-                           center: .bottomTrailing, startRadius: 10, endRadius: 480)
-                .offset(x: 130, y: 230)
-            if scheme == .dark {
-                RadialGradient(colors: [Theme.rose.opacity(0.12), .clear],
-                               center: .bottomLeading, startRadius: 10, endRadius: 360)
-                    .offset(x: -120, y: 180)
-                LinearGradient(colors: [Color.clear, Color.black.opacity(0.18)],
-                               startPoint: .center, endPoint: .bottom)
-            } else {
-                LinearGradient(colors: [Color.white.opacity(0.30), .clear],
-                               startPoint: .top, endPoint: .center)
-            }
-        }
-        .ignoresSafeArea()
-    }
+    var body: some View { Theme.background.ignoresSafeArea() }
 }
 
 // MARK: - Legacy icon view, redesigned
@@ -417,18 +336,19 @@ struct IconBadge: View {
 // MARK: - Buttons
 
 struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.sayoAccent) private var accent
     var fullWidth = true
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(.headline, design: .rounded).weight(.semibold))
-            .foregroundColor(.white)
+            .foregroundColor(accent.onFill)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .padding(.horizontal, fullWidth ? 18 : 20)
             .padding(.vertical, 15)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                    .fill(Theme.inkGradient)
+                    .fill(accent.fill)
                     .shadow(color: Theme.rose.opacity(configuration.isPressed ? 0.12 : 0.28),
                             radius: configuration.isPressed ? 6 : 14, y: configuration.isPressed ? 3 : 8)
             )
@@ -446,16 +366,17 @@ struct PrimaryButtonStyle: ButtonStyle {
 }
 
 struct SmallButtonStyle: ButtonStyle {
+    @Environment(\.sayoAccent) private var accent
     var filled = true
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(.subheadline, design: .rounded).weight(.semibold))
-            .foregroundColor(filled ? .white : Theme.rose)
+            .foregroundColor(filled ? accent.onFill : Theme.rose)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                    .fill(filled ? AnyShapeStyle(Theme.inkGradient) : AnyShapeStyle(Theme.coral.opacity(0.11)))
+                    .fill(filled ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Theme.coral.opacity(0.11)))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)

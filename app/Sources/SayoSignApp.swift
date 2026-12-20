@@ -15,8 +15,11 @@ struct SayoSignApp: App {
 
     var body: some Scene {
         WindowGroup {
+            let accent = AccentPalette(state.settings.accentHex) ?? AccentPalette(AccentPalette.defaultHex)!
             AppShell(state: state, certImport: certImport, localization: localization)
-                .tint(Theme.rose)
+                .environment(\.sayoAccent, accent)
+                .accentColor(accent.adaptiveInk)
+                .tint(accent.adaptiveInk)
                 .preferredColorScheme(state.settings.appearance == 1 ? .light : state.settings.appearance == 2 ? .dark : nil)
                 .environment(\.locale, localization.locale)
                 .environment(\.layoutDirection, localization.layoutDirection)
@@ -85,7 +88,6 @@ struct RootView: View {
                     .tag(3)
             }
             .hideSystemTabBar()
-            .tint(Theme.lilac)
             .zIndex(0)
 
             VStack {

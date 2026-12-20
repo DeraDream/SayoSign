@@ -33,6 +33,7 @@ enum SigningStage: Int, CaseIterable {
 }
 
 struct SigningProgressView: View {
+    @Environment(\.sayoAccent) private var accent
     let progress: Double
     let stage: String
     let done: SignedApp?
@@ -81,19 +82,17 @@ struct SigningProgressView: View {
     private var background: some View {
         ZStack {
             LinearGradient(colors: [
-                Color(red: 0.08, green: 0.02, blue: 0.06),
-                Color(red: 0.16, green: 0.04, blue: 0.13),
-                Color(red: 0.12, green: 0.03, blue: 0.16)
+                Color(white: 0.07), Color(white: 0.13), Color(white: 0.09)
             ], startPoint: .topLeading, endPoint: .bottomTrailing)
             Circle()
-                .fill(RadialGradient(colors: [Theme.coral.opacity(0.34), .clear],
+                .fill(RadialGradient(colors: [.white.opacity(0.06), .clear],
                                      center: .center, startRadius: 4, endRadius: 230))
                 .frame(width: 460, height: 460)
                 .offset(x: 150, y: -210)
                 .scaleEffect(glow ? 1.1 : 0.9)
                 .blur(radius: 12)
             Circle()
-                .fill(RadialGradient(colors: [Theme.lilac.opacity(0.26), .clear],
+                .fill(RadialGradient(colors: [.white.opacity(0.04), .clear],
                                      center: .center, startRadius: 4, endRadius: 250))
                 .frame(width: 500, height: 500)
                 .offset(x: -160, y: 260)
@@ -170,7 +169,7 @@ struct SigningProgressView: View {
                 .fill(.ultraThinMaterial)
                 .overlay(
                     RoundedRectangle(cornerRadius: 30, style: .continuous)
-                        .fill(Color(red: 0.13, green: 0.04, blue: 0.13).opacity(0.52))
+                        .fill(Color(white: 0.14).opacity(0.52))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 30, style: .continuous)
@@ -197,8 +196,7 @@ struct SigningProgressView: View {
                         ? AnyShapeStyle(LinearGradient(colors: [Theme.success, Theme.mint], startPoint: .topLeading, endPoint: .bottomTrailing))
                         : failure
                             ? AnyShapeStyle(Theme.danger)
-                            : AnyShapeStyle(LinearGradient(colors: [Theme.coral, Theme.lilac, Theme.rose],
-                                                           startPoint: .topLeading, endPoint: .bottomTrailing)),
+                            : AnyShapeStyle(Color(uiColor: accent.ink(dark: true))),
                     style: StrokeStyle(lineWidth: 11, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))

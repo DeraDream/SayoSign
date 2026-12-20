@@ -10,7 +10,7 @@ struct LaunchExperienceView: View {
 
     var body: some View {
         ZStack {
-            SayoBackground(accent: Theme.rose)
+            SayoBackground()
 
             // A slow, soft halo behind the mark.
             Circle()

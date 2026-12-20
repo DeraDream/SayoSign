@@ -614,4 +614,16 @@
 "Unrecognized source format" = "无法识别软件源格式";
 "Edit source URL" = "编辑软件源地址";
 "Save" = "保存";
+"Accent color" = "强调色";
+"Buttons, links and selections" = "用于按钮、链接和选中项";
+"Color preview" = "颜色预览";
+"Custom color" = "自定义颜色";
+"HEX color" = "HEX 色号";
+"Enter six hexadecimal digits (0–9, A–F)." = "请输入 6 位色号（0–9、A–F）。";
+"Color picker" = "从调色盘选取";
+"Preset colors" = "常用色";
+"Restore default color" = "恢复默认强调色";
+"Discard color changes?" = "放弃未保存的颜色更改？";
+"Discard changes" = "放弃更改";
+"Keep editing" = "继续编辑";
 "Source changed or removed" = "软件源已变更或已删除，请返回列表查看。";

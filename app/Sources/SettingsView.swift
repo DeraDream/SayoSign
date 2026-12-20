@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var anisetteError: String?
     @State private var customServer = false
     @State private var language = false
+    @State private var editAccent = false
     @State private var about = false
     @State private var showUpdates = false
     @ObservedObject private var updates = UpdateStore.shared
@@ -116,6 +117,12 @@ struct SettingsView: View {
                                 }
                             }
                             DividerSoft().padding(.vertical, 4)
+                            SettingsLinkRow(title: L("Accent color"), subtitle: L("Buttons, links and selections"),
+                                            symbol: "paintpalette.fill", tint: Theme.coral,
+                                            value: state.settings.accentHex, accessibilityID: "settings.accent") {
+                                editAccent = true
+                            }
+                            DividerSoft().padding(.vertical, 4)
                             SettingsLinkRow(title: L("Language"),
                                             subtitle: L("Change the app language instantly"),
                                             symbol: "character.bubble.fill",
@@ -186,6 +193,9 @@ struct SettingsView: View {
             }
             .navigationBarHidden(true)
             .hideSystemTabBar()
+            .sheet(isPresented: $editAccent) {
+                AccentSettingsView(initial: state.settings.accentHex) { state.settings.accentHex = $0 }
+            }
             .sheet(isPresented: $language) { LanguagePickerView().environmentObject(state) }
             .sheet(isPresented: $about) { AboutView().environmentObject(state) }
             .sheet(isPresented: $showUpdates) { UpdatesView() }
@@ -717,7 +727,7 @@ struct LanguagePickerView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                SayoBackground(accent: Theme.lilac)
+                SayoBackground()
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
                         HStack(spacing: 14) {
@@ -967,7 +977,7 @@ struct InstallSetupView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                SayoBackground(accent: Theme.gold)
+                SayoBackground()
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
                         VStack(spacing: 12) {

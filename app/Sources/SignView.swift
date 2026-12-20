@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SignView: View {
+    @Environment(\.sayoAccent) private var accent
     @EnvironmentObject var state: AppState
     @Environment(\.dismiss) var dismiss
     let app: LibraryApp
@@ -231,9 +232,9 @@ struct SignView: View {
                         AppIconView(image: iconImage ?? state.icon(for: app), size: 68)
                         Image(systemName: "pencil")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(accent.onFill)
                             .frame(width: 22, height: 22)
-                            .background(Circle().fill(Theme.inkGradient))
+                            .background(Circle().fill(accent.fill))
                             .overlay(Circle().stroke(Theme.surface, lineWidth: 1.6))
                             .offset(x: 4, y: 4)
                     }

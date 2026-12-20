@@ -173,7 +173,7 @@ struct PairingView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                SayoBackground(accent: Theme.mint)
+                SayoBackground()
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 16) {
                         topBar

@@ -381,11 +381,9 @@ struct LibraryView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                     .fill(LinearGradient(colors: [
-                        Color(red: 0.21, green: 0.02, blue: 0.15),
-                        Color(red: 0.47, green: 0.04, blue: 0.31),
-                        Color(red: 0.37, green: 0.05, blue: 0.42)
+                        Color(white: 0.14), Color(white: 0.25), Color(white: 0.18)
                     ], startPoint: .topLeading, endPoint: .bottomTrailing))
-                RadialGradient(colors: [Theme.coral.opacity(0.32), .clear],
+                RadialGradient(colors: [.white.opacity(0.08), .clear],
                                center: .topTrailing, startRadius: 4, endRadius: geo.size.height * 1.35)
                 Circle()
                     .stroke(Color.white.opacity(0.065), lineWidth: 1)

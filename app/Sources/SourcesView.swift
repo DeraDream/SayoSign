@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SourcesView: View {
+    @Environment(\.sayoAccent) private var accent
     @EnvironmentObject var state: AppState
     @State private var adding = false
     @State private var editing: RepoSource?
@@ -22,7 +23,7 @@ struct SourcesView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                SayoBackground(accent: Theme.lilac)
+                SayoBackground()
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 18) {
                         header
@@ -138,11 +139,11 @@ struct SourcesView: View {
         VStack(alignment: .leading, spacing: 9) {
             ZStack {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(filter == nil ? AnyShapeStyle(Theme.inkGradient) : AnyShapeStyle(Theme.surfaceInset))
+                    .fill(filter == nil ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Theme.surfaceInset))
                     .frame(width: 38, height: 38)
                 Image(systemName: "square.grid.2x2.fill")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(filter == nil ? .white : Theme.textSecondary)
+                    .foregroundColor(filter == nil ? accent.onFill : Theme.textSecondary)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(L("All sources"))
@@ -289,7 +290,7 @@ private struct SourceInfoSheet: View {
 
     var body: some View {
         ZStack {
-            SayoBackground(accent: Theme.lilac)
+            SayoBackground()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     SigningSheetHeader(title: L("Source information"))
@@ -475,7 +476,7 @@ struct RepoAppDetail: View {
 
     var body: some View {
         ZStack {
-            SayoBackground(accent: Theme.lilac)
+            SayoBackground()
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     hero
@@ -614,7 +615,7 @@ private struct SourceURLSheet: View {
     var body: some View {
         NavigationView {
             ZStack {
-                SayoBackground(accent: Theme.lilac)
+                SayoBackground()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         HStack(spacing: 14) {

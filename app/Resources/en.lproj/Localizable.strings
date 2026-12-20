@@ -533,4 +533,16 @@
 "Unrecognized source format" = "Unrecognized source format";
 "Edit source URL" = "Edit source URL";
 "Save" = "Save";
+"Accent color" = "Accent color";
+"Buttons, links and selections" = "Buttons, links and selections";
+"Color preview" = "Color preview";
+"Custom color" = "Custom color";
+"HEX color" = "HEX color";
+"Enter six hexadecimal digits (0–9, A–F)." = "Enter six hexadecimal digits (0–9, A–F).";
+"Color picker" = "Color picker";
+"Preset colors" = "Preset colors";
+"Restore default color" = "Restore default color";
+"Discard color changes?" = "Discard color changes?";
+"Discard changes" = "Discard changes";
+"Keep editing" = "Keep editing";
 "Source changed or removed" = "Source changed or removed";

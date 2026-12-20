@@ -24,6 +24,8 @@ struct FloatingTabBar: View {
         .padding(.bottom, 8)
     }
 
+    @Environment(\.sayoAccent) private var accent
+
     private func tabButton(_ index: Int) -> some View {
         let selected = selection == index
         return Button {
@@ -38,7 +40,7 @@ struct FloatingTabBar: View {
                     Image(systemName: tabSymbols[index])
                         .font(.system(size: 19, weight: .semibold))
                         .symbolRenderingMode(.hierarchical)
-                        .foregroundColor(selected ? .white : .white.opacity(0.70))
+                        .foregroundColor(selected ? Color(uiColor: accent.ink(dark: true)) : .white.opacity(0.70))
                         .shadow(color: selected ? Theme.lilac.opacity(0.9) : .clear, radius: 10)
                         .frame(width: 30, height: 25)
                     if index == 3 && updates.hasUpdate {
@@ -111,11 +113,10 @@ extension View {
     /// material-free dark capsule so no oversized backdrop leaks behind it.
     @ViewBuilder
     func smokedGlassCapsule(scheme: ColorScheme) -> some View {
-        let smoke = Color(red: 0.10, green: 0.04, blue: 0.14)
+        let smoke = Color(white: 0.11)
         let smokeOpacity = scheme == .dark ? 0.62 : 0.72
         let rim = LinearGradient(
-            colors: [.white.opacity(0.30), Theme.lilac.opacity(0.34),
-                     Theme.coral.opacity(0.16), .white.opacity(0.05)],
+            colors: [.white.opacity(0.30), .white.opacity(0.05)],
             startPoint: .topLeading, endPoint: .bottomTrailing
         )
         #if compiler(>=6.2)
