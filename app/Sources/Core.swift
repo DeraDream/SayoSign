@@ -360,6 +360,9 @@ enum SayoCore {
         opts.hook_framework_path = o.hookFramework.flatMap { cstr($0.path) }
         opts.remove_plugins = o.extensions.mode == .remove ? 1 : 0
         opts.preserve_plugins = preserved.isEmpty ? 0 : 1
+        if let shared = preserved.first(where: { $0.sharesHostIdentity }) {
+            opts.shared_safari_id = cstr(shared.finalID)
+        }
         opts.remove_watch = o.removeWatch ? 1 : 0
         opts.remove_url_schemes = o.removeURLSchemes ? 1 : 0
         opts.file_sharing = o.fileSharing ? 1 : 0
@@ -370,6 +373,11 @@ enum SayoCore {
             sayo_sign_app(app.path, raw.bindMemory(to: UInt8.self).baseAddress, profile.count, &id, &opts, progressThunk, pctx)
         }
         if rc != 0 { throw SayoError.last("Signing failed") }
+        if opts.shared_safari_id != nil {
+            guard try Data(contentsOf: app.appendingPathComponent("embedded.mobileprovision")) == profile else {
+                throw SayoError(L("Invalid provisioning profile"))
+            }
+        }
         for item in preserved {
             let info = NSDictionary(contentsOf: item.url.appendingPathComponent("Info.plist"))
             guard info?["CFBundleIdentifier"] as? String == item.finalID,

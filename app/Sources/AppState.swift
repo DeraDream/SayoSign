@@ -533,9 +533,9 @@ final class AppState: ObservableObject {
     }
 
     func extensionOptions(mode: AppExtensionMode, selected: [String: String], certificate: StoredCertificate?) -> ExtensionSigning {
-        guard mode == .preserve else { return ExtensionSigning(mode: mode) }
+        guard mode != .remove else { return ExtensionSigning(mode: mode) }
         let profiles = certificates.filter { !$0.fromAppleID && $0.id != certificate?.id }.map(\.profileURL)
-        return ExtensionSigning(mode: mode, selected: selected, certificateProfiles: profiles,
+        return ExtensionSigning(mode: mode, selected: mode == .preserve ? selected : [:], certificateProfiles: profiles,
                                 deviceID: settings.udid.trimmingCharacters(in: .whitespacesAndNewlines),
                                 appleID: certificate?.fromAppleID == true, revoked: certificate?.ocsp == .revoked)
     }
@@ -691,6 +691,7 @@ final class AppState: ObservableObject {
         let appName = opts.displayName.isEmpty ? app.name : opts.displayName
         let certName = c.nickname
         let viaAppleID = c.fromAppleID
+        opts.extensions.appleID = viaAppleID
         let container = options.container
         let libID = app.id
         let ident = try self.identity(for: c)

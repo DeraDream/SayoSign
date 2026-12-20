@@ -53,7 +53,7 @@ private enum AppGroupFixture {
         return Identity(key: key, certificate: der, details: details)
     }
 
-    static func makeApp(mainProfile: Data, extensionProfile: Data) throws -> URL {
+    static func makeApp(mainProfile: Data, extensionProfile: Data, safari: Bool = false) throws -> URL {
         let fm = FileManager.default
         let host = try XCTUnwrap(Bundle.main.executableURL)
         let root = fm.temporaryDirectory.appendingPathComponent("appgroups-\(UUID().uuidString)", isDirectory: true)
@@ -82,7 +82,7 @@ private enum AppGroupFixture {
             "CFBundleVersion": "1",
             "CFBundlePackageType": "XPC!",
             "MinimumOSVersion": "15.0",
-            "NSExtension": ["NSExtensionPointIdentifier": "com.apple.widgetkit-extension"]
+            "NSExtension": ["NSExtensionPointIdentifier": safari ? "com.apple.Safari.web-extension" : "com.apple.widgetkit-extension"]
         ]
         try PropertyListSerialization.data(fromPropertyList: mainInfo, format: .xml, options: 0)
             .write(to: app.appendingPathComponent("Info.plist"))
@@ -277,13 +277,97 @@ final class AppGroupSigningTests: XCTestCase {
             options.entitlements = extra
             try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }
             let widget = app.appendingPathComponent("PlugIns/Widget.appex")
-            XCTAssertEqual(FileManager.default.fileExists(atPath: widget.path), mode == .preserve)
-            if mode == .preserve {
+            XCTAssertEqual(FileManager.default.fileExists(atPath: widget.path), mode != .remove)
+            if mode != .remove {
                 let ents = try AppGroupFixture.entitlements(in: widget.appendingPathComponent("Widget"))
                 XCTAssertEqual(ents.xml["com.apple.security.application-groups"] as? [String], ["group.widget"])
                 XCTAssertNil(ents.xml["host-only"])
                 XCTAssertEqual(try Data(contentsOf: widget.appendingPathComponent("embedded.mobileprovision")), ext)
             }
+        }
+    }
+
+    func testSafariExtensionSharesExplicitP12IdentityWithoutLosingBundleID() throws {
+        let identity = try AppGroupFixture.makeIdentity()
+        let appID = "TESTTEAM01.dev.distribution"
+        let profile = AppGroupFixture.profile(appID: appID, groups: ["group.allowed", "group.off"], cert: identity.certificate)
+        for mode in [AppExtensionMode.automatic, .preserve] {
+            let app = try AppGroupFixture.makeApp(mainProfile: profile, extensionProfile: Data(), safari: true)
+            defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent().deletingLastPathComponent()) }
+            let plugin = app.appendingPathComponent("PlugIns/Widget.appex")
+            let manifest = plugin.appendingPathComponent("manifest.json")
+            let resource = Data(#"{"manifest_version":3}"#.utf8)
+            try resource.write(to: manifest)
+            try FileManager.default.removeItem(at: plugin.appendingPathComponent("embedded.mobileprovision"))
+            var options = SayoCore.SignOptions()
+            options.bundleID = mode == .automatic ? hostID : "dev.distribution"
+            options.extensions.mode = mode
+            options.manageAppGroups = true
+            options.appGroups = ["group.allowed"]
+            try SayoCore.signApp(app: app, profile: profile, identity: identity, options: options) { _, _ in }
+            let item = try XCTUnwrap(ExtensionSigning.scan(app).first)
+            XCTAssertTrue(item.safariWebExtension)
+            XCTAssertEqual(item.id, options.bundleID + ".widget")
+            XCTAssertEqual(try Data(contentsOf: manifest), resource)
+            for (bundle, exe) in [(app, "Test"), (plugin, "Widget")] {
+                XCTAssertEqual(try Data(contentsOf: bundle.appendingPathComponent("embedded.mobileprovision")), profile)
+                let ents = try AppGroupFixture.entitlements(in: bundle.appendingPathComponent(exe))
+                XCTAssertEqual(ents.xml["application-identifier"] as? String, appID)
+                XCTAssertEqual(ents.xml["keychain-access-groups"] as? [String], [appID])
+                XCTAssertEqual(ents.xml["com.apple.security.application-groups"] as? [String], ["group.allowed"])
+                XCTAssertNotNil(ents.der?.range(of: Data(appID.utf8)))
+            }
+        }
+    }
+
+    func testSafariProfilePreferenceAndFailureProtection() throws {
+        let identity = try AppGroupFixture.makeIdentity()
+        let main = AppGroupFixture.profile(appID: "TESTTEAM01." + hostID, groups: nil, cert: identity.certificate)
+        let ext = AppGroupFixture.profile(appID: "TESTTEAM01." + hostID + ".widget", groups: nil, cert: identity.certificate)
+        let app = try AppGroupFixture.makeApp(mainProfile: main, extensionProfile: ext, safari: true)
+        defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent().deletingLastPathComponent()) }
+        var options = ExtensionSigning(mode: .preserve)
+        func prepare(_ requested: String = "", certificate: Data? = nil) throws -> ExtensionSigning.Item {
+            let items = try options.prepare(app: app, requested: requested, profile: main, certificate: certificate ?? identity.certificate)
+            return try XCTUnwrap(items.first)
+        }
+        let match = try prepare()
+        XCTAssertFalse(match.sharesHostIdentity)
+        XCTAssertEqual(match.profile?.data, ext)
+        XCTAssertThrowsError(try prepare("unrelated.app"))
+        XCTAssertThrowsError(try prepare(certificate: Data()))
+        options.revoked = true
+        XCTAssertThrowsError(try prepare())
+        options.revoked = false
+        options.appleID = true
+        XCTAssertThrowsError(try prepare())
+        options.appleID = false
+        options.selected[hostID + ".widget"] = "missing.mobileprovision"
+        XCTAssertThrowsError(try prepare())
+        XCTAssertEqual(try Data(contentsOf: match.url.appendingPathComponent("embedded.mobileprovision")), ext)
+
+        let source = app.deletingLastPathComponent().appendingPathComponent("same.mobileprovision")
+        try main.write(to: source)
+        let manual = try SigningAssets.store(source)
+        defer { try? FileManager.default.removeItem(at: manual.deletingLastPathComponent()) }
+        options.selected[hostID + ".widget"] = SigningAssets.key(manual)
+        XCTAssertTrue(try prepare().sharesHostIdentity)
+    }
+
+    func testAutomaticDoesNotShareExplicitProfileWithUnmatchedWidget() throws {
+        let identity = try AppGroupFixture.makeIdentity()
+        for pattern in [hostID, "dev.distribution"] {
+            let main = AppGroupFixture.profile(appID: "TESTTEAM01." + pattern, groups: nil, cert: identity.certificate)
+            let app = try AppGroupFixture.makeApp(mainProfile: main, extensionProfile: Data())
+            defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent().deletingLastPathComponent()) }
+            var options = SayoCore.SignOptions()
+            options.bundleID = hostID
+            options.extensions.mode = .preserve
+            XCTAssertThrowsError(try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in })
+            XCTAssertEqual(try ExtensionSigning.scan(app).map(\.id), [hostID + ".widget"])
+            options.extensions.mode = .automatic
+            try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }
+            XCTAssertTrue(try ExtensionSigning.scan(app).isEmpty)
         }
     }
 

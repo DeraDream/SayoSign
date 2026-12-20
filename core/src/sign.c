@@ -40,6 +40,10 @@ typedef struct {
     void *pctx;
     size_t done, total;
     bool preserve_plugins;
+    const char *shared_safari_id;
+    const char *host_bundle_id;
+    const uint8_t *host_profile;
+    size_t host_profile_len;
 } sctx;
 
 static int find_xml(const uint8_t *p, size_t n, const uint8_t **start, size_t *len) {
@@ -253,11 +257,14 @@ static int build_root_app_groups(pl_node *ents, const pl_node *profile_ents, con
 }
 
 /* A wildcard is only valid at the end of the authorized prefix. */
-static bool extension_profile_matches(const pl_node *prof, const char *appid, const char *bundle_id) {
+static bool extension_profile_matches(const pl_node *prof, const char *appid, const char *bundle_id,
+                                      const char *shared_appid) {
     const char *dot = appid ? strchr(appid, '.') : NULL;
     if (!dot || dot == appid || !dot[1] || !*bundle_id) return false;
     const char *pattern = dot + 1, *star = strchr(appid, '*');
-    if (star) {
+    if (shared_appid) {
+        if (star || strcmp(appid, shared_appid)) return false;
+    } else if (star) {
         if (star < pattern || star[1] || (star != pattern && star[-1] != '.') ||
             strncmp(pattern, bundle_id, (size_t)(star - pattern))) return false;
     } else if (strcmp(pattern, bundle_id)) return false;
@@ -292,6 +299,15 @@ static pl_node *load_nested_profile_ents(sctx *c, const char *dir, const char *b
         sayo_set_error("missing embedded provisioning profile for %s", bundle_id);
         sayo_buf_free(&pb);
         return NULL;
+    }
+    const char *shared_appid = NULL;
+    if (preserve && c->shared_safari_id && !strcmp(bundle_id, c->shared_safari_id)) {
+        shared_appid = pl_get_str(c->root_ents, "application-identifier");
+        if (!shared_appid || pb.len != c->host_profile_len || memcmp(pb.data, c->host_profile, pb.len)) {
+            sayo_set_error("Safari extension %s requires the exact host profile", bundle_id);
+            sayo_buf_free(&pb);
+            return NULL;
+        }
     }
     if (sayo_provision_plist_xml(pb.data, pb.len, &px)) {
         sayo_buf_free(&pb);
@@ -338,8 +354,8 @@ static pl_node *load_nested_profile_ents(sctx *c, const char *dir, const char *b
         return NULL;
     }
     const char *profile_appid = pl_get_str(pents, "application-identifier");
-    if (preserve && !extension_profile_matches(prof, profile_appid, bundle_id)) {
-        sayo_set_error("expired or mismatched provisioning profile for %s; choose another profile or use Automatic", bundle_id);
+    if (preserve && !extension_profile_matches(prof, profile_appid, bundle_id, shared_appid)) {
+        sayo_set_error("expired or mismatched provisioning profile for %s", bundle_id);
         pl_free(prof);
         return NULL;
     }
@@ -359,6 +375,13 @@ static pl_node *load_nested_profile_ents(sctx *c, const char *dir, const char *b
         return NULL;
     }
     if (!preserve) merge_extra_entitlements(base, c->extra_ents, false);
+    if (shared_appid) {
+        /* Both use the same profile. Respect groups deselected by the user,
+         * without copying any extra host entitlements into the extension. */
+        const pl_node *groups = pl_get(c->root_ents, APP_GROUPS_KEY);
+        if (groups) pl_set(base, APP_GROUPS_KEY, pl_clone(groups));
+        else pl_remove(base, APP_GROUPS_KEY);
+    }
     if (validate_group_array(pl_get(base, APP_GROUPS_KEY), bundle_id)) {
         pl_free(base);
         return NULL;
@@ -427,6 +450,16 @@ static int sign_bundle(sctx *c, const char *dir, bool is_app, bool is_root) {
     char exe_s[1024] = "", bid_s[1024] = "";
     if (exe) snprintf(exe_s, sizeof exe_s, "%s", exe);
     if (bid) snprintf(bid_s, sizeof bid_s, "%s", bid);
+    if (c->shared_safari_id && ends_with(dir, ".appex") && !strcmp(bid_s, c->shared_safari_id)) {
+        const char *point = pl_get_str(pl_get(info, "NSExtension"), "NSExtensionPointIdentifier");
+        size_t n = strlen(c->host_bundle_id);
+        if (!point || strcmp(point, "com.apple.Safari.web-extension") || !n ||
+            strncmp(bid_s, c->host_bundle_id, n) || bid_s[n] != '.' || !bid_s[n + 1]) {
+            sayo_set_error("invalid Safari web extension: %s", bid_s);
+            pl_free(info);
+            return -1;
+        }
+    }
     pl_free(info);
     if (!*bid_s) {
         const char *b = strrchr(dir, '/');
@@ -808,7 +841,8 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     }
 
     copy_provision(app, provision, provision_len, true, preserve_plugins);
-    sctx c = { root_ents, extra, team, id, progress, pctx, 0, count_macho(app), preserve_plugins };
+    sctx c = { root_ents, extra, team, id, progress, pctx, 0, count_macho(app), preserve_plugins,
+               o->shared_safari_id, new_bid, provision, provision_len };
     int rc = sign_bundle(&c, app, true, true);
     pl_free(root_ents);
     pl_free(extra);

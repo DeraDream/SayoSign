@@ -150,14 +150,14 @@
 "App extensions" = "应用扩展";
 "Handling" = "处理方式";
 "Keep app extensions" = "保留应用扩展";
-"Automatic removes extensions with this profile." = "使用当前描述文件时，自动模式会移除应用扩展。";
+"The Safari extension shares the app’s signing identity and keychain access. iOS may reject installation." = "Safari 扩展将与主应用共用签名身份和钥匙串访问权限。iOS 可能拒绝安装。";
 "Different signing team" = "签名团队不匹配";
 "This profile only allows %@." = "此描述文件仅允许 %@。";
 "The bundle ID will be replaced with %@." = "应用标识将替换为 %@。";
 "Device not included in profile" = "此描述文件未包含当前设备。";
 "Invalid extension: %@" = "无效的应用扩展：%@";
 "No matching profile" = "尚未匹配描述文件";
-"Choose another profile or switch to Automatic." = "请选择其他描述文件，或将扩展处理方式切换为“自动”。";
+"Automatic removes extensions with this profile." = "使用当前描述文件时，自动模式会移除应用扩展。";
 "Keeping extensions requires an imported certificate." = "保留应用扩展需要使用导入的证书。";
 "Remove app extensions by default" = "默认移除应用扩展";
 "Requesting profile from Apple" = "正在向 Apple 请求描述文件";

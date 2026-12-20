@@ -150,14 +150,14 @@
 "App extensions" = "ملحقات التطبيق";
 "Handling" = "طريقة المعالجة";
 "Keep app extensions" = "الاحتفاظ بملحقات التطبيق";
-"Automatic removes extensions with this profile." = "يزيل الوضع التلقائي الملحقات عند استخدام ملف التعريف هذا.";
+"The Safari extension shares the app’s signing identity and keychain access. iOS may reject installation." = "يشترك ملحق Safari مع التطبيق في هوية التوقيع والوصول إلى سلسلة المفاتيح. قد يرفض iOS التثبيت.";
 "Different signing team" = "فريق التوقيع غير مطابق";
 "This profile only allows %@." = "يسمح ملف التعريف هذا بالمعرّف %@ فقط.";
 "The bundle ID will be replaced with %@." = "سيُغيّر معرّف الحزمة إلى %@.";
 "Device not included in profile" = "الجهاز غير مدرج في ملف التعريف.";
 "Invalid extension: %@" = "ملحق غير صالح: %@";
 "No matching profile" = "لا يوجد ملف تعريف مطابق";
-"Choose another profile or switch to Automatic." = "اختر ملف تعريف آخر أو انتقل إلى الوضع التلقائي.";
+"Automatic removes extensions with this profile." = "يزيل الوضع التلقائي الملحقات عند استخدام ملف التعريف هذا.";
 "Keeping extensions requires an imported certificate." = "يتطلب الاحتفاظ بالملحقات شهادة مستوردة.";
 "Remove app extensions by default" = "قم بإزالة ملحقات التطبيق بشكل افتراضي";
 "Requesting profile from Apple" = "طلب الملف الشخصي من ⁦Apple⁩";

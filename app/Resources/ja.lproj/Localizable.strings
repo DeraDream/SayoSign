@@ -150,14 +150,14 @@
 "App extensions" = "アプリ拡張機能";
 "Handling" = "処理方法";
 "Keep app extensions" = "アプリ拡張機能を保持";
-"Automatic removes extensions with this profile." = "このプロファイルでは、自動モードで拡張機能が削除されます。";
+"The Safari extension shares the app’s signing identity and keychain access. iOS may reject installation." = "Safari 機能拡張はアプリと署名 ID およびキーチェーンへのアクセス権を共有します。iOS がインストールを拒否する場合があります。";
 "Different signing team" = "署名チームが一致しません";
 "This profile only allows %@." = "このプロファイルで許可されるのは %@ のみです。";
 "The bundle ID will be replaced with %@." = "バンドル ID は %@ に変更されます。";
 "Device not included in profile" = "このプロファイルにデバイスが含まれていません。";
 "Invalid extension: %@" = "無効な拡張機能：%@";
 "No matching profile" = "一致するプロファイルがありません";
-"Choose another profile or switch to Automatic." = "別のプロファイルを選択するか、自動に切り替えてください。";
+"Automatic removes extensions with this profile." = "このプロファイルでは、自動モードで拡張機能が削除されます。";
 "Keeping extensions requires an imported certificate." = "拡張機能の保持にはインポートした証明書が必要です。";
 "Remove app extensions by default" = "アプリ拡張機能をデフォルトで削除する";
 "Requesting profile from Apple" = "Apple からのプロフィールをリクエストしています";

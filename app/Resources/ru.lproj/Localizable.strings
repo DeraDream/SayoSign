@@ -150,14 +150,14 @@
 "App extensions" = "Расширения приложения";
 "Handling" = "Обработка";
 "Keep app extensions" = "Сохранить расширения";
-"Automatic removes extensions with this profile." = "С этим профилем в автоматическом режиме расширения будут удалены.";
+"The Safari extension shares the app’s signing identity and keychain access. iOS may reject installation." = "Расширение Safari использует тот же идентификатор подписи и доступ к связке ключей, что и приложение. iOS может отклонить установку.";
 "Different signing team" = "Команда подписи не совпадает";
 "This profile only allows %@." = "Этот профиль разрешает только %@.";
 "The bundle ID will be replaced with %@." = "Идентификатор пакета будет заменён на %@.";
 "Device not included in profile" = "Это устройство не входит в профиль.";
 "Invalid extension: %@" = "Недопустимое расширение: %@";
 "No matching profile" = "Нет подходящего профиля";
-"Choose another profile or switch to Automatic." = "Выберите другой профиль или автоматический режим.";
+"Automatic removes extensions with this profile." = "С этим профилем в автоматическом режиме расширения будут удалены.";
 "Keeping extensions requires an imported certificate." = "Для сохранения расширений нужен импортированный сертификат.";
 "Remove app extensions by default" = "Удалять расширения по умолчанию";
 "Requesting profile from Apple" = "Запрашиваю профиль у Apple";

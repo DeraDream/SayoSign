@@ -68,6 +68,9 @@ typedef struct {
     /* Opt in only after matching and staging each .appex profile. Zero keeps
      * the original automatic policy; explicit remove_plugins takes priority. */
     int preserve_plugins;
+    /* Final bundle ID of the Safari web extension staged with the exact
+     * host profile. NULL keeps independent profile matching for all bundles. */
+    const char *shared_safari_id;
 } sayo_sign_options;
 
 typedef void (*sayo_progress_fn)(void *ctx, double fraction, const char *stage);

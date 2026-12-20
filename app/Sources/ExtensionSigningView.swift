@@ -21,15 +21,18 @@ struct ExtensionSigningView: View {
             var items: [ExtensionSigning.Item] = []
             do {
                 items = try ExtensionSigning.scan(app)
-                guard !items.isEmpty, options.mode == .preserve else { return (items, nil) }
+                guard !items.isEmpty, options.mode != .remove else { return (items, nil) }
                 guard let certificate else { return (items, L("Choose a certificate")) }
-                guard !options.appleID else { return (items, L(ExtensionSigning.appleIDNotice)) }
+                guard !options.appleID else {
+                    return (items, options.mode == .preserve ? L(ExtensionSigning.appleIDNotice) : nil)
+                }
                 // Preview without unlocking the private key. Signing rechecks the actual DER.
                 guard let profile = ExtensionSigning.Profile.read(certificate.profileURL),
                       let der = profile.certificates.first(where: { SayoCore.certDetails($0) == certificate.details })
                 else { return (items, L("This profile was not made for this certificate")) }
-                items = try options.match(items, original: original, requested: requested, main: profile, certificate: der)
-                return (items, nil)
+                let plan = try options.match(items, original: original, requested: requested, main: profile, certificate: der)
+                if plan.isEmpty { return (items, L("Automatic removes extensions with this profile.")) }
+                return (plan, nil)
             } catch { return (items, error.localizedDescription) }
         }
     }
@@ -53,9 +56,8 @@ struct ExtensionSigningView: View {
                     }
                     if let issue {
                         Text(issue).font(SayoType.micro).foregroundColor(Theme.warning)
-                    } else if mode == .automatic, !items.isEmpty, let certificate,
-                              !certificate.fromAppleID, !certificate.profile.isWildcard, app.hasPlugins {
-                        Text(L("Automatic removes extensions with this profile."))
+                    } else if items.contains(where: { $0.sharesHostIdentity }) {
+                        Text(L("The Safari extension shares the app’s signing identity and keychain access. iOS may reject installation."))
                             .font(SayoType.micro).foregroundColor(Theme.warning)
                     }
                     ForEach(items) { item in
@@ -63,11 +65,9 @@ struct ExtensionSigningView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).font(SayoType.bodyStrong)
                             Text(item.finalID).font(SayoType.micro).foregroundColor(Theme.textSecondary)
-                            if mode == .preserve && !options.appleID {
-                                profileMenu(item)
-                                if let error = item.issue {
-                                    Text(error).font(SayoType.micro).foregroundColor(Theme.warning)
-                                }
+                            if mode == .preserve && !options.appleID { profileMenu(item) }
+                            if mode != .remove, let error = item.issue {
+                                Text(error).font(SayoType.micro).foregroundColor(Theme.warning)
                             }
                         }
                     }

@@ -52,7 +52,8 @@ App Groups (`com.apple.security.application-groups`) are shared containers that 
 - A manually typed group that is not listed in the profile is shown as **Not authorized** and blocks signing. SayoSign never invents a group or bypasses Apple's profile checks.
 - The selected groups are merged into the main app's entitlements. Unrelated entitlements, the application identifier and keychain groups are preserved.
 - The XML and DER entitlements are generated from the same dictionary so the final code signature is consistent.
-- Embedded `.appex` bundles are signed with their own `embedded.mobileprovision` and entitlements when present. The main app's selected groups are not copied into an extension. Missing/invalid extension profiles fail with a clear error instead of being silently replaced.
+- With an imported P12, Automatic and Keep prefer a matching profile for each `.appex`. Independently provisioned extensions keep their own groups. If a non-Safari app lacks matching profiles under an explicit App ID, Automatic retains the previous removal policy. Keep stops signing rather than silently removing extensions.
+- For an app with a single Safari Web Extension and no separate matching profile, SayoSign can use the same explicit profile and signing App ID for both binaries. They keep distinct bundle IDs but share keychain access and the selected authorized groups. This does not grant the original app’s groups or guarantee iOS will accept installation.
 - On the command line, pass `-g group.com.example.shared` (repeat `-g` for multiple groups). Without `-g`, the profile's existing App Groups are preserved.
 
 **Limitations:** the profile must actually contain the group; free Apple ID profiles normally do not support App Groups. A structurally valid profile is not proof that Apple will authorize installation on a specific device — the profile, certificate, team and UDID still have to match.

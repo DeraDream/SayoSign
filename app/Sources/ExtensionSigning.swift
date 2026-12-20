@@ -1,7 +1,7 @@
 import Foundation
 
-/// Extension profiles are selected against the original IDs, but authorized
-/// against the IDs that rename_nested() will put in the signed app.
+/// Keep bundle IDs (including the ID written to each CodeDirectory) separate
+/// from the application-identifier granted to a signing identity.
 struct ExtensionSigning: Equatable {
     var mode: AppExtensionMode = .automatic
     var selected: [String: String] = [:]
@@ -12,14 +12,16 @@ struct ExtensionSigning: Equatable {
 
     struct Failure: LocalizedError {
         let reason: String
-        var errorDescription: String? { reason + "\n" + L("Choose another profile or switch to Automatic.") }
+        var errorDescription: String? { reason }
     }
 
     struct Item: Identifiable {
         let url: URL
         let name: String
         let id: String
+        let safariWebExtension: Bool
         var finalID: String
+        var sharesHostIdentity = false
         var profile: Profile?
         var issue: String?
     }
@@ -95,7 +97,9 @@ struct ExtensionSigning: Equatable {
                       (try? url.appendingPathComponent(exe).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
                 else { throw SayoError(LF("Invalid extension: %@", url.lastPathComponent)) }
                 let name = plist["CFBundleDisplayName"] as? String ?? plist["CFBundleName"] as? String ?? url.deletingPathExtension().lastPathComponent
-                items.append(Item(url: url, name: name, id: id, finalID: id))
+                let point = (plist["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"] as? String
+                let safari = point == "com.apple.Safari.web-extension" && dir.path == app.appendingPathComponent("PlugIns").path
+                items.append(Item(url: url, name: name, id: id, safariWebExtension: safari, finalID: id))
             }
         }
         for folder in ["PlugIns", "Extensions"] {
@@ -118,16 +122,31 @@ struct ExtensionSigning: Equatable {
         func issue(_ profile: Profile, _ id: String) -> String? {
             profile.issue(for: id, team: main.details.teamID, certificate: certificate, device: deviceID)
         }
-        if let error = issue(main, host) { throw SayoError("\(host): \(error)") }
+        // An imported explicit identity can sign a single embedded Safari web
+        // extension with the host's App ID. Keep the two bundle IDs distinct.
+        // Never extend this policy to a custom unrelated ID or to Apple ID signing.
+        let safariHost = !appleID && !main.details.isWildcard && items.count == 1 && items[0].safariWebExtension
+            && (host == original || host == pattern)
+        if safariHost, !signer.team.isEmpty, signer.team != main.details.teamID {
+            throw SayoError(L("Different signing team"))
+        }
+        // With no Safari extension, keep the previous Automatic policy when
+        // an explicit profile cannot cover the app's full set of extensions.
+        // An empty plan leaves removal to the core; Keep must never do this.
+        let legacyAutomatic = mode == .automatic && !appleID && !main.details.isWildcard
+            && selected.isEmpty && !items.contains(where: { $0.safariWebExtension })
+        let signingID = safariHost || legacyAutomatic ? pattern : host
+        if let error = issue(main, signingID) { throw SayoError("\(host): \(error)") }
+        if legacyAutomatic && host != pattern { return [] }
 
         let saved = SigningAssets.files().filter {
             $0.pathExtension.lowercased() == "mobileprovision" && SigningAssets.key($0).hasPrefix("SigningAssets/")
         }
         let profiles = (saved + certificateProfiles).compactMap(Profile.read)
             .sorted { $0.details.expiration > $1.details.expiration }
-        return items.map { item in
+        let matches = items.map { item in
             var result = item
-            guard !original.isEmpty, item.id.hasPrefix(original + ".") else {
+            guard !original.isEmpty, item.id.hasPrefix(original + "."), item.id.count > original.count + 1 else {
                 result.issue = LF("Invalid extension: %@", item.id)
                 return result
             }
@@ -139,7 +158,11 @@ struct ExtensionSigning: Equatable {
                     return result
                 }
                 result.profile = profile
-                result.issue = issue(profile, id)
+                if safariHost, profile.data == main.data {
+                    result.sharesHostIdentity = true
+                } else {
+                    result.issue = issue(profile, id)
+                }
             } else {
                 let embedded = Profile.read(item.url.appendingPathComponent("embedded.mobileprovision"))
                 let valid = profiles.filter { issue($0, id) == nil }
@@ -147,17 +170,23 @@ struct ExtensionSigning: Equatable {
                     ?? embedded.flatMap { issue($0, id) == nil ? $0 : nil }
                     ?? valid.first
                     ?? (issue(main, id) == nil ? main : nil)
+                if result.profile == nil, safariHost {
+                    result.profile = main
+                    result.sharesHostIdentity = true
+                }
                 if result.profile == nil { result.issue = L("No matching profile") }
             }
             return result
         }
+        if legacyAutomatic && matches.contains(where: { $0.profile == nil }) { return [] }
+        return matches
     }
 
     static let appleIDNotice = "Keeping extensions requires an imported certificate."
 
     /// Only called on the isolated signing copy, never the library app.
     func prepare(app: URL, requested: String, profile: Data, certificate: Data) throws -> [Item] {
-        guard mode == .preserve else { return [] }
+        guard mode == .preserve || (mode == .automatic && !appleID) else { return [] }
         let items = try Self.scan(app)
         guard !items.isEmpty else { return [] }
         guard !appleID else { throw SayoError(L(Self.appleIDNotice)) }

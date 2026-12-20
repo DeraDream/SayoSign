@@ -150,14 +150,14 @@
 "App extensions" = "Estensioni dell’app";
 "Handling" = "Gestione";
 "Keep app extensions" = "Mantieni le estensioni";
-"Automatic removes extensions with this profile." = "Con questo profilo la modalità automatica rimuove le estensioni.";
+"The Safari extension shares the app’s signing identity and keychain access. iOS may reject installation." = "L’estensione Safari condivide l’identità di firma e l’accesso al portachiavi con l’app. iOS potrebbe rifiutare l’installazione.";
 "Different signing team" = "Team di firma diverso";
 "This profile only allows %@." = "Questo profilo consente solo %@.";
 "The bundle ID will be replaced with %@." = "L’ID bundle sarà sostituito con %@.";
 "Device not included in profile" = "Il profilo non include il dispositivo.";
 "Invalid extension: %@" = "Estensione non valida: %@";
 "No matching profile" = "Nessun profilo compatibile";
-"Choose another profile or switch to Automatic." = "Scegli un altro profilo o passa ad Automatico.";
+"Automatic removes extensions with this profile." = "Con questo profilo la modalità automatica rimuove le estensioni.";
 "Keeping extensions requires an imported certificate." = "Per mantenere le estensioni è necessario un certificato importato.";
 "Remove app extensions by default" = "Rimuovi le estensioni dell'app per impostazione predefinita";
 "Requesting profile from Apple" = "Richiesta profilo da Apple";
