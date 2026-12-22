@@ -113,6 +113,15 @@ final class AppState: ObservableObject {
         Paths.library.appendingPathComponent(app.id.uuidString).appendingPathComponent("Payload").appendingPathComponent(app.appFolder)
     }
 
+    func exportImported(_ app: LibraryApp, progress: @escaping @MainActor (Double) -> Void) async throws -> PackageExport {
+        guard library.contains(where: { $0.id == app.id }) else { throw CocoaError(.fileNoSuchFile) }
+        guard processing.insert(app.id).inserted else { throw SayoError(L("File is in use")) }
+        defer { processing.remove(app.id) }
+        return try await PackageExport.repack(root: Paths.library.appendingPathComponent(app.id.uuidString),
+                                              name: app.name, version: app.version, level: settings.compressionLevel,
+                                              progress: progress)
+    }
+
     /// Puts an imported IPA among the signed apps exactly as it is, so an IPA signed
     /// elsewhere can go through SayoSign's installer without being re-signed.
     func addUnsigned(_ app: LibraryApp) async {

@@ -177,6 +177,13 @@
 "Settings → General → About → Certificate Trust Settings → turn on SayoSign Local CA." = "Ayarlar → Genel → Hakkında → Sertifika Güveni Ayarları → SayoSign Local CA'yı açın.";
 "Settings → General → VPN & Device Management → SayoSign Local Installer → Install." = "Ayarlar → Genel → VPN ve Cihaz Yönetimi → SayoSign Local Installer → Yükle.";
 "Share IPA" = "IPA'yı paylaş";
+"App details" = "Uygulama bilgileri";
+"Signing details" = "İmza ayrıntıları";
+"Copy Bundle ID" = "Bundle ID’yi kopyala";
+"Bundle ID copied" = "Bundle ID kopyalandı";
+"Re-sign from original" = "Özgün paketten yeniden imzala";
+"Delete %@?" = "“%@” silinsin mi?";
+"Saved" = "Kayıt zamanı";
 "Sign" = "İmzala";
 "Sign in" = "Giriş yap";
 "Sign in to your Apple ID again" = "Apple ID hesabınızda tekrar oturum açın";
@@ -191,6 +198,8 @@
 "Sources" = "Kaynaklar";
 "Stay alive while installing" = "Yükleme sırasında açık kal";
 "Storage" = "Depolama";
+"Manage storage" = "Depolamayı yönet";
+"Accent color" = "Vurgu rengi";
 "Supports .dylib, .deb and .framework. Substrate, ElleKit and libhooker tweaks are wired to SayoHook automatically." = ".dylib, .deb ve .framework'yi destekler. Substrate, ElleKit ve libhooker ince ayarları otomatik olarak SayoHook'ya bağlanır.";
 "Tap the button and allow the download in Safari." = "Düğmeye dokunun ve Safari'da indirmeye izin verin.";
 "Team" = "Ekip";

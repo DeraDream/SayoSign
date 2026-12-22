@@ -177,6 +177,13 @@
 "Settings → General → About → Certificate Trust Settings → turn on SayoSign Local CA." = "Configuración → General → Acerca de → Configuración de confianza del certificado → active SayoSign Local CA.";
 "Settings → General → VPN & Device Management → SayoSign Local Installer → Install." = "Configuración → General → VPN y administración de dispositivos → SayoSign Local Installer → Instalar.";
 "Share IPA" = "Compartir IPA";
+"App details" = "Detalles de la app";
+"Signing details" = "Detalles de la firma";
+"Copy Bundle ID" = "Copiar Bundle ID";
+"Bundle ID copied" = "Bundle ID copiado";
+"Re-sign from original" = "Volver a firmar desde el original";
+"Delete %@?" = "¿Eliminar «%@»?";
+"Saved" = "Guardado";
 "Sign" = "Firmar";
 "Sign in" = "Iniciar sesión";
 "Sign in to your Apple ID again" = "Inicie sesión en su Apple ID nuevamente";
@@ -191,6 +198,8 @@
 "Sources" = "Fuentes";
 "Stay alive while installing" = "Mantenerse activo al instalar";
 "Storage" = "Almacenamiento";
+"Manage storage" = "Gestionar almacenamiento";
+"Accent color" = "Color de acento";
 "Supports .dylib, .deb and .framework. Substrate, ElleKit and libhooker tweaks are wired to SayoHook automatically." = "Soporta .dylib, .deb y .framework. Los ajustes Substrate, ElleKit y libhooker se conectan a SayoHook automáticamente.";
 "Tap the button and allow the download in Safari." = "Toque el botón y permita la descarga en Safari.";
 "Team" = "Equipo";

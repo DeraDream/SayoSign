@@ -176,7 +176,14 @@
 "Settings" = "設定";
 "Settings → General → About → Certificate Trust Settings → turn on SayoSign Local CA." = "設定→常規→關於→證書信任設定→開啟SayoSign Local CA。";
 "Settings → General → VPN & Device Management → SayoSign Local Installer → Install." = "設定 → 常規 → VPN 和裝置管理 → SayoSign Local Installer → 安裝。";
-"Share IPA" = "分享IPA";
+"Share IPA" = "分享 IPA";
+"App details" = "App 詳情";
+"Signing details" = "簽署詳情";
+"Copy Bundle ID" = "複製 Bundle ID";
+"Bundle ID copied" = "已複製 Bundle ID";
+"Re-sign from original" = "從原始套件重新簽署";
+"Delete %@?" = "要刪除「%@」嗎？";
+"Saved" = "儲存時間";
 "Sign" = "簽名";
 "Sign in" = "登入";
 "Sign in to your Apple ID again" = "再次登入您的 Apple ID";
@@ -191,6 +198,7 @@
 "Sources" = "軟體源";
 "Stay alive while installing" = "安裝時保持執行";
 "Storage" = "儲存空間";
+"Manage storage" = "管理儲存空間";
 "Supports .dylib, .deb and .framework. Substrate, ElleKit and libhooker tweaks are wired to SayoHook automatically." = "支援 .dylib、.deb 和 .framework。 Substrate、ElleKit 和 libhooker 調整自動連線到 SayoHook。";
 "Tap the button and allow the download in Safari." = "點擊按鈕並允許在 Safari 中下載。";
 "Team" = "團隊";

@@ -53,6 +53,23 @@ extension PackageDraft {
 }
 
 extension PackageExport {
+    /// The library keeps the unpacked tree, not the imported archive. Preserve
+    /// the entire tree (including files beside Payload) without editing it.
+    static func repack(root: URL, name: String, version: String, level: Int,
+                       progress: @escaping @MainActor (Double) -> Void) async throws -> PackageExport {
+        guard (0...9).contains(level) else { throw SayoError(L("Invalid compression level")) }
+        let filename = try SigningConfiguration().outputName(app: name, version: version, id: "")
+        let destination = Paths.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        return try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+            let output = PackageExport(url: destination.appendingPathComponent(filename))
+            try SayoCore.zip(root, to: output.url, level: Int32(level)) { fraction in
+                Task { @MainActor in progress(fraction) }
+            }
+            return output
+        }.value
+    }
+
     /// No identity, profile request, signing operation, installation or signed history.
     static func create(source src: URL, draft: PackageDraft, metadata: PackageDraft.Metadata,
                        icon: URL?, configuration: SigningConfiguration, globalLevel: Int,

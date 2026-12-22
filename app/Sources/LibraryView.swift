@@ -7,7 +7,9 @@ struct LibraryView: View {
     @State private var urlPrompt = false
     @State private var urlText = ""
     @State private var segment = 0
-    @State private var share: ShareItem?
+    @State private var share: LibraryEntry?
+    @State private var details: LibraryEntry?
+    @State private var deletion: LibraryEntry?
     @State private var setup = false
     @State private var search = ""
     @State private var showUpdates = false
@@ -34,6 +36,15 @@ struct LibraryView: View {
                             .accessibilityIdentifier("library.update")
                         }
                         librarySection
+                            .alert(item: $deletion) { entry in
+                                Alert(title: Text(LF("Delete %@?", entry.name)), message: Text(entry.deletionMessage),
+                                      primaryButton: .destructive(Text(L("Delete"))) {
+                                          switch entry {
+                                          case .imported(let app): state.deleteLibrary(app)
+                                          case .signed(let app): state.deleteSigned(app)
+                                          }
+                                      }, secondaryButton: .cancel(Text(L("Cancel"))))
+                            }
                     }
                     .padding(.horizontal, Theme.Space.screen)
                     .padding(.top, 8)
@@ -48,10 +59,18 @@ struct LibraryView: View {
                     Task { await state.download(url, name: url.lastPathComponent) }
                 }.environmentObject(state)
             }
-            .sheet(item: $share) { item in ShareSheet(items: [item.url]) }
+            .sheet(item: $details) { LibraryDetails(entry: $0) }
+            .sheet(item: $share) { entry in
+                switch entry {
+                case .imported(let app): ImportedAppShare(app: app)
+                case .signed(let app): ShareSheet(items: [state.ipaURL(app)])
+                }
+            }
             .sheet(isPresented: $setup) { InstallSetupView().environmentObject(state) }
-            .alert(item: $installFailure) { failure in
-                failure.alert { Task { await install(failure.app) } }
+            .background {
+                Color.clear.alert(item: $installFailure) { failure in
+                    failure.alert { Task { await install(failure.app) } }
+                }
             }
         }
         .navigationViewStyle(.stack)
@@ -125,23 +144,12 @@ struct LibraryView: View {
                 LazyVStack(spacing: 0) {
                     if segment == 0 {
                         ForEach(imported) { app in
-                            LibraryRow(app: app, update: available[app.bundleID.lowercased()], showID: counts[app.name] != 1)
-                                .contextMenu {
-                                    Button { state.pendingSign = app } label: { Label(L("Sign"), systemImage: "signature") }
-                                    Button { Task { await state.addUnsigned(app) } } label: {
-                                        Label(L("Install without re-signing"), systemImage: "arrow.down.app")
-                                    }
-                                    Button(role: .destructive) { state.deleteLibrary(app) } label: { Label(L("Delete"), systemImage: "trash") }
-                                }
+                            appRow(.imported(app), showID: counts[app.name] != 1, update: available[app.bundleID.lowercased()])
                             if app.id != imported.last?.id { DividerSoft().padding(.leading, 72) }
                         }
                     } else {
                         ForEach(signed) { app in
-                            signedRow(app, showID: counts[app.name] != 1)
-                                .contextMenu {
-                                    Button { share = ShareItem(url: state.ipaURL(app)) } label: { Label(L("Share IPA"), systemImage: "square.and.arrow.up") }
-                                    Button(role: .destructive) { state.deleteSigned(app) } label: { Label(L("Delete"), systemImage: "trash") }
-                                }
+                            appRow(.signed(app), showID: counts[app.name] != 1)
                             if app.id != signed.last?.id { DividerSoft().padding(.leading, 72) }
                         }
                     }
@@ -150,41 +158,80 @@ struct LibraryView: View {
         }
     }
 
-    private func signedRow(_ app: SignedApp, showID: Bool) -> some View {
-        let source = app.libraryID.flatMap { id in state.library.first { $0.id == id } }
-        let busy = state.installing.contains(app.id)
-        return HStack(spacing: 8) {
-            AppIconView(image: source.flatMap { state.icon(for: $0) }, size: 50)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(app.name).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary).lineLimit(1)
-                if showID { Text(app.bundleID).lineLimit(1).truncationMode(.middle) }
-                Text("v\(app.version) · \(formatSize(app.size))").lineLimit(1)
-                Text(app.certificateName + " · " + app.signedAt.sayoRelative).lineLimit(1)
-                if !app.tweaks.isEmpty { Text(LF("%d tweaks", app.tweaks.count)) }
-                if let expiry = app.validUntil ?? (app.viaAppleID == true ? app.signedAt.addingTimeInterval(7 * 86400) : nil) {
-                    let days = Calendar.current.dateComponents([.day], from: Date(), to: expiry).day ?? 0
-                    if days < 7 || app.viaAppleID == true {
-                        Text(expiry <= Date() ? L("Expired") : LF("%d days left", days))
-                            .foregroundColor(days <= 2 ? Theme.danger : Theme.textSecondary)
+    private func appRow(_ entry: LibraryEntry, showID: Bool, update: RepoApp? = nil) -> some View {
+        let source = entry.original(in: state.library)
+        return HStack(spacing: 0) {
+            Menu {
+                Button { details = entry } label: { Label(entry.detailsTitle, systemImage: "info.circle") }
+                Button { share = entry } label: { Label(L("Share IPA"), systemImage: "square.and.arrow.up") }
+                if !entry.bundleID.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = entry.bundleID
+                        Haptics.success()
+                        state.show(L("Bundle ID copied"))
+                    } label: { Label(L("Copy Bundle ID"), systemImage: "doc.on.doc") }
+                }
+                Divider()
+                switch entry {
+                case .imported(let app):
+                    Button { Task { await state.addUnsigned(app) } } label: {
+                        Label(L("Install without re-signing"), systemImage: "arrow.down.app")
+                    }
+                case .signed:
+                    if source != nil {
+                        Button {
+                            guard let original = entry.original(in: state.library) else {
+                                state.show(CocoaError(.fileNoSuchFile).localizedDescription)
+                                return
+                            }
+                            state.pendingSign = original
+                        } label: { Label(L("Re-sign from original"), systemImage: "signature") }
                     }
                 }
-            }.font(SayoType.micro).foregroundColor(Theme.textSecondary)
-            Spacer(minLength: 0)
-            Button { share = ShareItem(url: state.ipaURL(app)) } label: {
-                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
-            }.accessibilityLabel(L("Share IPA"))
-            Button {
-                if app.container == true {
-                    do {
-                        state.show(LF("%@ starts when you open SayoSign again", app.name))
-                        try Container.run(app, ipa: state.ipaURL(app))
-                    }
-                    catch { state.show(error.localizedDescription) }
-                } else { Task { await install(app) } }
+                Button(role: .destructive) { deletion = entry } label: { Label(L("Delete"), systemImage: "trash") }
             } label: {
-                if busy { ProgressView() } else { Text(L(app.container == true ? "Run" : "Install")) }
-            }.buttonStyle(SmallButtonStyle()).disabled(busy)
-        }.padding(.horizontal, 12).padding(.vertical, 10)
+                LibraryRowLabel(entry: entry, source: source, showID: showID, update: update)
+                    .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 10)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(entry.rowIdentifier)
+
+            // Keep primary actions outside the menu's hit target.
+            switch entry {
+            case .imported(let app):
+                Button {
+                    Haptics.light()
+                    state.pendingSign = app
+                } label: {
+                    Text(L("Sign")).font(SayoType.captionStrong).foregroundColor(Theme.coral)
+                        .padding(.horizontal, 14).padding(.vertical, 7).background(Theme.coral.opacity(0.1), in: Capsule())
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("library.sign." + app.bundleID)
+                if let update, !state.downloads.contains(where: { $0.matches(update) }) {
+                    SourceDownloadButton(app: update).frame(maxWidth: 82).padding(.leading, 8)
+                }
+            case .signed(let app): installButton(app)
+            }
+        }.padding(.trailing, 12)
+    }
+
+    private func installButton(_ app: SignedApp) -> some View {
+        let busy = state.installing.contains(app.id)
+        return Button {
+            if app.container == true {
+                do {
+                    state.show(LF("%@ starts when you open SayoSign again", app.name))
+                    try Container.run(app, ipa: state.ipaURL(app))
+                } catch { state.show(error.localizedDescription) }
+            } else { Task { await install(app) } }
+        } label: {
+            if busy { ProgressView() } else { Text(L(app.container == true ? "Run" : "Install")) }
+        }
+        .buttonStyle(SmallButtonStyle()).disabled(busy)
+        .accessibilityIdentifier("library.install." + app.id.uuidString)
     }
 
     private func install(_ app: SignedApp) async {
@@ -203,38 +250,38 @@ struct LibraryView: View {
     }
 }
 
-private struct LibraryRow: View {
-    @EnvironmentObject var state: AppState
-    let app: LibraryApp
-    let update: RepoApp?
+private struct LibraryRowLabel: View {
+    @EnvironmentObject private var state: AppState
+    let entry: LibraryEntry
+    let source: LibraryApp?
     let showID: Bool
+    let update: RepoApp?
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button {
-                Haptics.light()
-                state.pendingSign = app
-            } label: {
-                HStack(spacing: 10) {
-                    AppIconView(image: state.icon(for: app), size: 50)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(app.name).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary).lineLimit(1)
-                        if showID { Text(app.bundleID).font(SayoType.micro).lineLimit(1).truncationMode(.middle) }
-                        Text("v" + app.version + (update.map { " → " + $0.version } ?? "") + " · " + formatSize(app.size))
-                            .font(SayoType.caption).lineLimit(1).minimumScaleFactor(0.8)
-                        if app.encrypted { Text(L("Encrypted")).font(SayoType.micro).foregroundColor(Theme.danger) }
-                    }.foregroundColor(Theme.textSecondary)
-                    Spacer(minLength: 0)
-                    Text(L("Sign")).font(SayoType.captionStrong).foregroundColor(Theme.coral)
-                        .padding(.horizontal, 14).padding(.vertical, 7).background(Theme.coral.opacity(0.1), in: Capsule())
-                }.contentShape(Rectangle())
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("library.row." + app.bundleID)
-            if let update, !state.downloads.contains(where: { $0.matches(update) }) {
-                SourceDownloadButton(app: update).frame(maxWidth: 82)
-            }
-        }.padding(.horizontal, 12).padding(.vertical, 10)
+        HStack(spacing: 10) {
+            AppIconView(image: source.flatMap { state.icon(for: $0) }, size: 50)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.name).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
+                if showID { Text(entry.bundleID).truncationMode(.middle) }
+                switch entry {
+                case .imported(let app):
+                    Text("v" + app.version + (update.map { " → " + $0.version } ?? "") + " · " + formatSize(app.size))
+                        .font(SayoType.caption).minimumScaleFactor(0.8)
+                    if app.encrypted { Text(L("Encrypted")).foregroundColor(Theme.danger) }
+                case .signed(let app):
+                    Text("v\(app.version) · \(formatSize(app.size))").font(SayoType.caption)
+                    Text(app.certificateName + " · " + app.signedAt.sayoRelative)
+                    if let expiry = app.validUntil ?? (app.viaAppleID == true ? app.signedAt.addingTimeInterval(7 * 86400) : nil) {
+                        let days = Calendar.current.dateComponents([.day], from: Date(), to: expiry).day ?? 0
+                        if days < 7 || app.viaAppleID == true {
+                            Text(expiry <= Date() ? L("Expired") : LF("%d days left", days))
+                                .foregroundColor(days <= 2 ? Theme.danger : Theme.textSecondary)
+                        }
+                    }
+                }
+            }.font(SayoType.micro).foregroundColor(Theme.textSecondary).lineLimit(1)
+            Spacer(minLength: 0)
+        }
     }
 }
 

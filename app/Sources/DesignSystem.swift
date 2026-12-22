@@ -581,27 +581,92 @@ struct SayoLabeledField: View {
 }
 
 struct AppearanceOption: View {
+    enum Mode: Int, CaseIterable {
+        case system = 0, light = 1, dark = 2
+        var title: String {
+            switch self {
+            case .system: return L("System")
+            case .light: return L("Light")
+            case .dark: return L("Dark")
+            }
+        }
+    }
+
     @Environment(\.sayoAccent) private var accent
-    let title: String
-    let symbol: String
-    let selected: Bool
-    var accessibilityID: String = ""
-    let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let mode: Mode
+    @Binding var selection: Int
+    private var selected: Bool { selection == mode.rawValue }
 
     var body: some View {
         Button {
             Haptics.selection()
-            action()
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { selection = mode.rawValue }
         } label: {
-            Label(title, systemImage: symbol)
-                .font(SayoType.captionStrong).lineLimit(1).minimumScaleFactor(0.8)
-                .foregroundColor(selected ? accent.onFill : Theme.textSecondary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(selected ? accent.fill : Theme.surfaceInset, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
+            if typeSize.isAccessibilitySize {
+                HStack(spacing: 12) {
+                    preview.frame(width: 80)
+                    Text(mode.title).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            } else {
+                VStack(spacing: 7) {
+                    preview
+                    Text(mode.title).font(SayoType.captionStrong)
+                        .foregroundColor(selected ? accent.adaptiveInk : Theme.textSecondary)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity).contentShape(Rectangle())
+            }
         }
         .buttonStyle(PressableStyle())
+        .accessibilityLabel(mode.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(accessibilityID)
+        .accessibilityIdentifier("appearance.\(mode)")
+    }
+
+    private var preview: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return ZStack {
+            sample(dark: mode == .dark)
+            if mode == .system {
+                sample(dark: true).mask(HStack(spacing: 0) { Color.clear; Color.black })
+            }
+        }
+        .frame(height: 58)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(selected ? accent.adaptiveInk : Theme.border, lineWidth: selected ? 2 : 0.7))
+        .overlay(alignment: .topTrailing) {
+            if selected {
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                    .foregroundColor(accent.onFill).frame(width: 17, height: 17)
+                    .background(accent.fill, in: Circle())
+                    .overlay(Circle().stroke(Theme.surface, lineWidth: 1.5)).padding(5)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    // Draw the same miniature interface for all three options. The system
+    // preview reveals half of each appearance, including the current accent.
+    private func sample(dark: Bool) -> some View {
+        let ink: Color = dark ? .white : .black
+        return VStack(alignment: .leading, spacing: 5) {
+            Capsule().fill(ink.opacity(0.6)).frame(width: 24, height: 4)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Circle().fill(Color(uiColor: accent.ink(dark: dark))).frame(width: 8, height: 8)
+                    Capsule().fill(ink.opacity(0.33)).frame(maxWidth: 27).frame(height: 3)
+                    Spacer(minLength: 0)
+                }
+                Capsule().fill(ink.opacity(0.12)).frame(height: 3)
+            }
+            .padding(6)
+            .background(dark ? Color(white: 0.23) : .white, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(dark ? Color(white: 0.105) : Color(white: 0.93))
     }
 }
 

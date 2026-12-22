@@ -52,13 +52,36 @@ final class SayoSignUITests: XCTestCase {
         back.tap()
     }
 
+    func testSettingsHomeAndAppearancePreviews() {
+        tapTab(3, "settings-new-home")
+        let about = app.buttons["settings.about"]
+        let signing = app.buttons["settings.signing"]
+        let installation = app.buttons["settings.installation"]
+        XCTAssertTrue(about.waitForExistence(timeout: 3))
+        XCTAssertTrue(signing.exists && installation.exists)
+        XCTAssertLessThanOrEqual(about.frame.maxY, min(signing.frame.minY, installation.frame.minY))
+        about.tap()
+        let close = app.buttons["about.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        close.tap()
+
+        let modes = ["appearance.system", "appearance.light", "appearance.dark"].map { app.buttons[$0] }
+        XCTAssertTrue(modes[0].waitForExistence(timeout: 3))
+        let original = modes.first(where: { $0.isSelected })
+        defer { if let original, original.isHittable { original.tap() } }
+        for choice in modes {
+            if !choice.isHittable { app.swipeUp() }
+            choice.tap()
+            XCTAssertTrue(choice.isSelected)
+            XCTAssertEqual(modes.filter { $0.isSelected }.count, 1)
+        }
+        shot("settings-new-home-dark")
+    }
+
     func testSettingsHierarchy() {
         tapTab(3, "settings-home")
         openSetting("settings.signing")
         XCTAssertTrue(app.buttons["settings.compression"].waitForExistence(timeout: 3))
-        backToSettingsParent()
-        openSetting("settings.appleID")
-        XCTAssertTrue(app.buttons["settings.checkAnisette"].waitForExistence(timeout: 3))
         backToSettingsParent()
         openSetting("settings.installation")
         XCTAssertTrue(app.buttons["settings.pair"].waitForExistence(timeout: 3))
@@ -69,13 +92,16 @@ final class SayoSignUITests: XCTestCase {
         backToSettingsParent()
         backToSettingsParent()
         XCTAssertTrue(app.buttons["settings.installation"].waitForExistence(timeout: 3))
+        openSetting("settings.appleID")
+        XCTAssertTrue(app.buttons["settings.checkAnisette"].waitForExistence(timeout: 3))
+        backToSettingsParent()
     }
 
     func testRedesignScreens() throws {
         shot("01-library-light-en")
 
-        // Imported test fixture (Demo App) opens the signing sheet.
-        let demo = app.buttons["library.row.com.sayosign.demo"]
+        // Only the separate Sign button opens the signing sheet.
+        let demo = app.buttons["library.sign.com.sayosign.demo"]
         if demo.exists { shot("01b-library-with-demo-en") }
         if demo.waitForExistence(timeout: 4) {
             demo.tap()
@@ -195,12 +221,12 @@ final class SayoSignUITests: XCTestCase {
             }
         }
 
-        // About & credits, including the designer card. Scroll until the row is built.
+        // About & credits is now the card at the top of Settings.
         let aboutButton = app.buttons["settings.about"]
         var foundAbout = false
         for _ in 0..<12 {
             if aboutButton.exists && aboutButton.isHittable { foundAbout = true; break }
-            app.swipeUp()
+            app.swipeDown()
             Thread.sleep(forTimeInterval: 0.35)
         }
         if foundAbout {
@@ -308,7 +334,7 @@ final class SayoSignFeatureUITests: XCTestCase {
 
     func testAppGroupsEditorShowsAuthorizedGroups() throws {
         tapTab(0, "appgroups-library")
-        let row = app.buttons["library.row.com.sayosign.appgroupsfixture"]
+        let row = app.buttons["library.sign.com.sayosign.appgroupsfixture"]
         guard row.waitForExistence(timeout: 4) else {
             throw XCTSkip("Seed the App Groups fixture library entry and certificate to run this visual check")
         }
@@ -350,6 +376,26 @@ final class SayoSignFeatureUITests: XCTestCase {
 
 
 
+    func testSignedRowOpensMenuAndDeleteCanBeCancelled() throws {
+        tapTab(0, "signed-library")
+        app.buttons["Signed apps"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library.signed.")).firstMatch
+        guard row.waitForExistence(timeout: 3) else { throw XCTSkip("Seed a signed IPA to test its menu") }
+        let id = row.identifier
+        XCTAssertFalse(app.buttons["Share IPA"].exists)
+        XCTAssertTrue(app.buttons[id.replacingOccurrences(of: "library.signed.", with: "library.install.")].exists)
+        row.tap()
+        XCTAssertTrue(app.buttons["Signing details"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Share IPA"].exists)
+        XCTAssertTrue(app.buttons["Copy Bundle ID"].exists)
+        shot("signed-row-menu")
+        app.buttons["Delete"].tap()
+        let cancel = app.alerts.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 3))
+        cancel.tap()
+        XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 3))
+    }
+
     func testImportedAppOpensSigningScreenAndShowsMissingCertificate() throws {
         tapTab(0, "fixture-library")
         let row = app.buttons["library.row.com.sayosign.importfixture"]
@@ -358,6 +404,21 @@ final class SayoSignFeatureUITests: XCTestCase {
         }
         XCTAssertTrue(scrollTo(row, maxSwipes: 6), "The imported fixture row should be reachable")
         row.tap()
+        let details = app.buttons["App details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Share IPA"].exists)
+        XCTAssertTrue(app.buttons["Copy Bundle ID"].exists)
+        XCTAssertTrue(app.buttons["Install without re-signing"].exists)
+        XCTAssertTrue(app.buttons["Delete"].exists)
+        XCTAssertFalse(app.textFields["sign.name"].exists)
+        shot("fixture-row-menu")
+        details.tap()
+        let closeDetails = app.buttons["Close"]
+        XCTAssertTrue(closeDetails.waitForExistence(timeout: 3))
+        closeDetails.tap()
+        let signButton = app.buttons["library.sign.com.sayosign.importfixture"]
+        XCTAssertTrue(signButton.waitForExistence(timeout: 3))
+        signButton.tap()
         sleep(2)
         shot("fixture-sign-screen")
 

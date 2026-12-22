@@ -442,6 +442,34 @@ final class IPAImportTests: XCTestCase {
         state.deleteLibrary(imported)
     }
 
+    func testSharingImportedAppPreservesWholeTreeAndDoesNotCreateSignedEntry() async throws {
+        let state = AppState()
+        let bundleID = "dev.sayosign.share." + UUID().uuidString.lowercased()
+        await state.importIPA(try makeIPA(displayName: "Share Fixture", bundleID: bundleID))
+        let app = try XCTUnwrap(state.localApp(bundleID))
+        defer { state.deleteLibrary(app) }
+        let source = state.appURL(app)
+        let info = source.appendingPathComponent("Info.plist")
+        let original = try Data(contentsOf: info)
+        let extra = source.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("iTunesArtwork")
+        try Data([0, 1, 2]).write(to: extra)
+        let signed = state.signed
+        var file: PackageExport? = try await state.exportImported(app) { _ in }
+        let url = try XCTUnwrap(file?.url)
+        XCTAssertEqual(url.lastPathComponent, "Share Fixture_9.9.9.ipa")
+        XCTAssertEqual(state.signed, signed)
+        XCTAssertFalse(state.processing.contains(app.id))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        fixtures.append(root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try SayoCore.unzip(url, to: root)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Payload/Fixture.app/Info.plist")), original)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("iTunesArtwork")), Data([0, 1, 2]))
+        XCTAssertEqual(try Data(contentsOf: info), original)
+        file = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
     func testExportModifiesOnlyTheOutputCopyAndRendersIconSizes() async throws {
         let state = AppState()
         let bundle = "dev.sayosign.export." + UUID().uuidString.lowercased()
@@ -505,7 +533,13 @@ final class IPAImportTests: XCTestCase {
         let before = state.library.count
 
         await state.importIPA(first)
+        let original = try XCTUnwrap(state.localApp(bundleID))
+        let entry = LibraryEntry.signed(SignedApp(id: UUID(), libraryID: original.id, name: original.name,
+                                                bundleID: bundleID, version: original.version, certificateName: "Fixture",
+                                                signedAt: Date(), ipaFile: "fixture.ipa", size: 100, tweaks: []))
+        XCTAssertEqual(entry.original(in: state.library), original)
         await state.importIPA(second)
+        XCTAssertNil(entry.original(in: state.library), "Re-sign must not silently use a different import")
 
         XCTAssertEqual(state.library.count, before + 1, "The same bundle ID should not create a duplicate row")
         XCTAssertEqual(state.library.filter { $0.bundleID == bundleID }.count, 1)

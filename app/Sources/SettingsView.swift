@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.sayoAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var setup = false
     @State private var confirmReset = false
     @State private var manageStorage = false
@@ -85,75 +87,22 @@ struct SettingsView: View {
             ZStack {
                 SayoBackground()
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 16) {
-                        PageTitle(title: L("Settings"))
-                        SettingsPanel {
-                            HStack(spacing: 8) {
-                                AppearanceOption(title: L("System"), symbol: "circle.lefthalf.filled",
-                                                 selected: state.settings.appearance == 0,
-                                                 accessibilityID: "appearance.system") {
-                                    withAnimation(.easeInOut(duration: 0.2)) { state.settings.appearance = 0 }
-                                }
-                                AppearanceOption(title: L("Light"), symbol: "sun.max.fill",
-                                                 selected: state.settings.appearance == 1,
-                                                 accessibilityID: "appearance.light") {
-                                    withAnimation(.easeInOut(duration: 0.2)) { state.settings.appearance = 1 }
-                                }
-                                AppearanceOption(title: L("Dark"), symbol: "moon.stars.fill",
-                                                 selected: state.settings.appearance == 2,
-                                                 accessibilityID: "appearance.dark") {
-                                    withAnimation(.easeInOut(duration: 0.2)) { state.settings.appearance = 2 }
-                                }
-                            }
-                            DividerSoft()
-                            SettingsLinkRow(title: L("Accent color"),
-                                            symbol: "paintpalette.fill", tint: Theme.coral,
-                                            value: state.settings.accentHex, accessibilityID: "settings.accent") {
-                                editAccent = true
-                            }
-                            DividerSoft()
-                            SettingsLinkRow(title: L("Language"),
-                                            symbol: "character.bubble.fill",
-                                            tint: Theme.lilac,
-                                            value: LocalizationManager.shared.language.nativeName,
-                                            accessibilityID: "settings.language") {
-                                language = true
+                    VStack(alignment: .leading, spacing: 22) {
+                        VStack(spacing: 12) {
+                            PageTitle(title: L("Settings"))
+                            aboutCard
+                            if typeSize >= .xxLarge {
+                                VStack(spacing: 12) { shortcuts }
+                            } else {
+                                HStack(alignment: .top, spacing: 12) { shortcuts }
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-
-                        SettingsPanel {
-                            settingsLink(L("Signing settings"), "signature", "settings.signing") {
-                                signingPanel
-                            }
-                            DividerSoft()
-                            settingsLink(L("Installation settings"), "arrow.down.app.fill", "settings.installation",
-                                         value: installMethodName(state.settings.installMethod)) {
-                                installationPanels
-                            }
-                            DividerSoft()
-                            settingsLink(L("Apple ID"), "applelogo", "settings.appleID") {
-                                accountPanel
-                                anisettePanel
-                            }
-                        }
-
-                        SettingsPanel {
-                            SettingsLinkRow(title: L("Manage storage"), symbol: "internaldrive") { manageStorage = true }
-                            DividerSoft()
-                            SettingsLinkRow(title: L("Check for Updates"),
-                                            symbol: "arrow.triangle.2.circlepath",
-                                            tint: Theme.lilac,
-                                            value: updates.statusText,
-                                            accessibilityID: "settings.updates") {
-                                showUpdates = true
-                            }
-                        }
-
-                        SettingsPanel {
-                            SettingsLinkRow(title: L("About & credits"), symbol: "info.circle.fill", value: version,
-                                            accessibilityID: "settings.about") { about = true }
-                        }
+                        homeSection(L("Appearance and language")) { appearanceControls }
+                        homeSection(L("Manage")) { managementRows }
                     }
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, Theme.Space.screen)
                     .padding(.top, 8)
                     .padding(.bottom, 110)
@@ -172,8 +121,130 @@ struct SettingsView: View {
         .navigationViewStyle(.stack)
     }
 
+    // MARK: - Settings home
+
+    private var aboutCard: some View {
+        let rose = Theme.adaptive(light: Theme.rgb(198, 49, 96), dark: Theme.rgb(255, 145, 176))
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return Button {
+            Haptics.light()
+            about = true
+        } label: {
+            HStack(spacing: 14) {
+                BrandMark(size: 56)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("SayoSign").font(SayoType.title).foregroundColor(Theme.textPrimary)
+                        .lineLimit(1).minimumScaleFactor(0.78)
+                    Text("v" + version).font(SayoType.subheadline).monospacedDigit().foregroundColor(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 5) {
+                    if !typeSize.isAccessibilitySize { Text(L("About")).font(SayoType.captionStrong) }
+                    Image(systemName: "chevron.forward").font(.caption2.bold())
+                }
+                .foregroundColor(Theme.textPrimary)
+                .padding(.horizontal, 11).padding(.vertical, 8)
+                .background(Theme.surface.opacity(0.8), in: Capsule())
+            }
+            .padding(18)
+            .background {
+                LinearGradient(colors: [rose.opacity(0.03), rose.opacity(0.16)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .background(Theme.surface)
+                    .overlay(alignment: .trailing) {
+                        Bow().fill(rose.opacity(0.11))
+                            .frame(width: 148, height: 121).rotationEffect(.degrees(-14)).offset(y: 19)
+                            .accessibilityHidden(true)
+                    }
+                    .clipShape(shape)
+            }
+            .overlay(shape.strokeBorder(rose.opacity(0.13), lineWidth: 0.8))
+            .contentShape(shape)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("SayoSign · " + L("About & credits"))
+        .accessibilityValue(version)
+        .accessibilityIdentifier("settings.about")
+    }
+
+    @ViewBuilder private var shortcuts: some View {
+        settingsLink(L("Signing settings"), "signature", "settings.signing",
+                     summary: L("Compression") + " · " + compressionName(state.settings.compressionLevel)) {
+            signingPanel
+        }
+        settingsLink(L("Installation settings"), "arrow.down.app.fill", "settings.installation", tint: Theme.mint,
+                     summary: L("Install method") + " · " + installMethodName(state.settings.installMethod)) {
+            installationPanels
+        }
+    }
+
+    private func homeSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(SayoType.headline).foregroundColor(Theme.textPrimary)
+                .padding(.leading, 4).accessibilityAddTraits(.isHeader)
+            SettingsPanel { content() }
+        }
+    }
+
+    @ViewBuilder private var appearanceControls: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 8) { appearanceOptions }
+        } else {
+            HStack(alignment: .top, spacing: 12) { appearanceOptions }
+                .padding(.vertical, 8)
+        }
+        DividerSoft()
+        Button {
+            Haptics.light()
+            editAccent = true
+        } label: {
+            HStack(spacing: 12) {
+                IconBadge(symbol: "paintpalette.fill", tint: accent.adaptiveInk, size: 32)
+                Text(L("Accent color")).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
+                Spacer(minLength: 4)
+                HStack(spacing: -6) {
+                    ForEach([0.25, 0.55, 1.0], id: \.self) { opacity in
+                        Circle().fill(accent.fill.opacity(opacity)).background(Theme.surface, in: Circle())
+                            .overlay(Circle().strokeBorder(Theme.border, lineWidth: 0.6))
+                            .frame(width: 22, height: 22)
+                    }
+                }.accessibilityHidden(true)
+                Image(systemName: "chevron.forward").font(.caption2.bold()).foregroundColor(Theme.textTertiary)
+            }.padding(.vertical, 10).contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityValue(accent.hex)
+        .accessibilityIdentifier("settings.accent")
+        DividerSoft().padding(.leading, 44)
+        SettingsLinkRow(title: L("Language"), symbol: "globe", tint: Theme.info,
+                        value: LocalizationManager.shared.language.nativeName, accessibilityID: "settings.language") {
+            language = true
+        }
+    }
+
+    @ViewBuilder private var appearanceOptions: some View {
+        ForEach(AppearanceOption.Mode.allCases, id: \.self) { mode in
+            AppearanceOption(mode: mode, selection: $state.settings.appearance)
+        }
+    }
+
+    @ViewBuilder private var managementRows: some View {
+        settingsLink(L("Apple ID"), "applelogo", "settings.appleID", tint: Theme.textPrimary,
+                     value: state.certificates.contains(where: { $0.fromAppleID }) ? L("Manage") : L("Sign in")) {
+            accountPanel
+            anisettePanel
+        }
+        DividerSoft().padding(.leading, 44)
+        SettingsLinkRow(title: L("Manage storage"), symbol: "internaldrive.fill", tint: Theme.gold,
+                        accessibilityID: "settings.storage") { manageStorage = true }
+        DividerSoft().padding(.leading, 44)
+        SettingsLinkRow(title: L("Check for Updates"), symbol: "arrow.triangle.2.circlepath", tint: Theme.mint,
+                        value: updates.statusText, accessibilityID: "settings.updates") { showUpdates = true }
+    }
+
     private func settingsLink<Content: View>(_ title: String, _ symbol: String, _ id: String,
-                                              value: String = "", @ViewBuilder content: () -> Content) -> some View {
+                                              tint: Color = Theme.coral, value: String = "", summary: String? = nil,
+                                              @ViewBuilder content: () -> Content) -> some View {
         NavigationLink {
             ZStack {
                 SayoBackground()
@@ -189,7 +260,26 @@ struct SettingsView: View {
             .navigationBarHidden(false)
             .hideSystemTabBar()
         } label: {
-            SettingsValueRow(title: title, value: value, symbol: symbol, disclosure: true)
+            if let summary {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        IconBadge(symbol: symbol, tint: tint, size: 36)
+                        Spacer()
+                        Image(systemName: "chevron.forward").font(.caption2.bold()).foregroundColor(Theme.textTertiary)
+                    }.padding(.bottom, 5)
+                    Text(title).font(SayoType.headline).foregroundColor(Theme.textPrimary)
+                    Text(summary).font(SayoType.caption).foregroundColor(Theme.textSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(15)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .strokeBorder(Theme.border, lineWidth: 0.7))
+                .contentShape(Rectangle())
+            } else {
+                SettingsValueRow(title: title, value: value, symbol: symbol, tint: tint, disclosure: true)
+            }
         }
         .buttonStyle(PressableStyle())
         .accessibilityIdentifier(id)

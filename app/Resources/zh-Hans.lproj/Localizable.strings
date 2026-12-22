@@ -177,6 +177,13 @@
 "Settings → General → About → Certificate Trust Settings → turn on SayoSign Local CA." = "设置 → 通用 → 关于本机 → 证书信任设置 → 打开 SayoSign Local CA。";
 "Settings → General → VPN & Device Management → SayoSign Local Installer → Install." = "设置 → 通用 → VPN 与设备管理 → SayoSign Local Installer → 安装。";
 "Share IPA" = "分享 IPA";
+"App details" = "应用详情";
+"Signing details" = "签名详情";
+"Copy Bundle ID" = "复制 Bundle ID";
+"Bundle ID copied" = "已复制 Bundle ID";
+"Re-sign from original" = "从原包重新签名";
+"Delete %@?" = "删除“%@”吗？";
+"Saved" = "保存时间";
 "Sign" = "签名";
 "Sign in" = "登录";
 "Sign in to your Apple ID again" = "请重新登录 Apple ID";
