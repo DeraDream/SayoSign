@@ -69,12 +69,7 @@ struct SettingsView: View {
     }
 
     func compressionName(_ level: Int) -> String {
-        switch level {
-        case 0: return L("None (fastest)")
-        case 1: return L("Fast")
-        case 6: return L("Balanced")
-        default: return L("Smallest")
-        }
+        SigningCompressionPicker.name(level)
     }
 
     func installMethodName(_ value: Int) -> String {

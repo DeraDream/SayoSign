@@ -22,6 +22,8 @@ struct SigningConfiguration: Codable, Equatable {
     }
     var fileSharing = false, inside = false, install = false
     var compression: Int?
+    // Absent on existing presets: nil compression still means follow global settings.
+    var smartCompression: Bool?
     var filename = ""
     var naming: Naming = .version
 
@@ -58,8 +60,8 @@ struct SigningConfiguration: Codable, Equatable {
 
     func builtin(_ id: String) -> Self {
         var c = self
-        if id == "fast" { c.compression = 0; c.install = true }
-        if id == "archive" { c.compression = 9; c.naming = .date }
+        if id == "fast" { c.smartCompression = nil; c.compression = 0; c.install = true }
+        if id == "archive" { c.smartCompression = nil; c.compression = 9; c.naming = .date }
         return c
     }
 

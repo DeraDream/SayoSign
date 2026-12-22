@@ -33,7 +33,15 @@ struct SigningConfigurationTest {
             let data = try JSONEncoder().encode(c)
             let legacy = try JSONDecoder().decode(SigningConfiguration.self, from: data)
             precondition(legacy.effectiveExtensionMode == (remove ? .remove : .automatic))
+            precondition(legacy.smartCompression == nil)
         }
+        var smart = c
+        smart.smartCompression = true
+        let smartPreset = smart.preset(includeAssets: false, includeCertificate: false)
+        let roundTrip = try JSONDecoder().decode(SigningConfiguration.self, from: JSONEncoder().encode(smartPreset))
+        precondition(roundTrip.smartCompression == true && roundTrip.compression == nil)
+        precondition(smart.builtin("fast").smartCompression == nil && smart.builtin("fast").compression == 0)
+        precondition(smart.builtin("archive").smartCompression == nil && smart.builtin("archive").compression == 9)
         c.extensionMode = .preserve
         c.extensionProfiles = ["dev.test.widget": "SigningAssets/widget.mobileprovision"]
         precondition(c.references.contains("SigningAssets/widget.mobileprovision"))

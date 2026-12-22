@@ -505,6 +505,61 @@
 "Copied %d entries · latest %@" = "已复制 %d 条 · 最新 %@";
 "T: stage duration · Δ: since previous event · Σ: elapsed. iOS confirmation and final installation times are unavailable." = "T 为阶段耗时，Δ 为距上一事件的间隔，Σ 为累计耗时。无法获取 iOS 确认和安装完成时间。";
 
+/* Package editing and preflight */
+"Preflight checks" = "签名前检查";
+"Local checks only. Revocation status is cached. Installation is not guaranteed." = "仅在本机检查，证书吊销状态来自缓存。检查通过不代表一定能安装。";
+"%@ available · about %@ recommended" = "可用 %@ · 建议预留约 %@";
+"No unauthorized groups selected" = "未选择未授权的 App 群组";
+"Package edits" = "包内修改";
+"Applying package edits" = "正在应用包内修改";
+"App resources" = "包内资源文件";
+"Package edits apply to this draft only. They are not saved in presets or history." = "包内修改仅对本次编辑生效，不写入预设或签名历史。";
+"Export without signing" = "仅修改配置，不签名";
+"Export IPA" = "导出 IPA";
+"Exports a copy with metadata, icon and resource edits only. It is not re-signed or installed. Changes can invalidate the original signature." = "仅导出修改了应用信息、图标和资源的副本，不重新签名或安装。修改可能导致原签名失效。";
+"Repair blank icon" = "修复白图标";
+"Rebuilds iPhone and iPad icons from the selected image or an existing PNG. If none is available, choose an image on the app card." = "使用所选图片或包内已有的 PNG 重新生成 iPhone 和 iPad 图标。找不到图片时，请点击顶部应用图标手动选择。";
+"No usable icon found. Choose an image on the app card." = "找不到可用图标。请点击顶部应用图标选择一张图片。";
+"Edit top-level values. Managed keys and collections are read-only." = "可编辑顶层值，左滑删除。由签名设置管理的键、数组和字典只读。";
+"Replace or remove supported resources in the output copy only. Executables, signatures and links cannot be edited." = "仅替换或移除输出副本中支持的资源文件。可执行文件、签名及符号链接不可编辑。";
+"Replacement limit: 8 MB per file, 32 MB total." = "替换文件不能超过 8 MB，合计不能超过 32 MB。";
+"Parent directory" = "上级目录";
+"Read-only" = "只读";
+"Undo" = "撤销";
+"Key" = "键名";
+"Value" = "值";
+"Text" = "文本";
+"Integer" = "整数";
+"Decimal" = "浮点数";
+"Boolean" = "布尔值";
+"Invalid property value" = "属性值无效，请检查数据类型和格式。";
+"This key is managed or read-only." = "键名无效，或此键由签名设置管理、不可编辑。";
+"Key already exists" = "此键已存在，请在列表中直接编辑。";
+"Check the certificate, its profile and the selected permissions." = "请检查证书、配套描述文件和所选权限。";
+"Check your connection, Apple ID session and registered device." = "请检查网络、Apple ID 登录状态及已注册设备。";
+"Check available storage, the source app and the output filename." = "请检查剩余存储空间、源应用和输出文件名。";
+"Review package edits and the icon, or reset that group and retry." = "请检查包内修改和图标，或重置对应分组后重试。";
+"Check the bundle ID and extension profiles in Advanced settings." = "请检查应用的 Bundle ID 和高级设置中的扩展描述文件。";
+"Review the selected plugins and retry without them." = "请检查所选插件，也可以取消选择插件后重试。";
+
+/* Signing progress and packing */
+"Signing log" = "签名日志";
+"Share log" = "分享日志";
+"Shared logs omit names, identifiers, paths and error details." = "复制或分享的日志不含名称、标识符、路径和错误详情。";
+"Elapsed" = "耗时";
+"Copying app" = "正在复制应用";
+"Output size" = "打包后大小";
+"Before packing" = "打包前大小";
+"Saved %@ compared with the unpacked files" = "比打包前节省 %@";
+"%d files · %d%% compressed media" = "%d 个文件 · 已压缩资源占比 %d%%";
+"Smart" = "智能";
+"Use default: %@" = "跟随全局：%@";
+"Selects a compression level locally based on payload size and compressed media. Falls back to Balanced if analysis fails." = "根据文件大小和已压缩资源占比，在本机自动选择压缩等级。分析失败时使用均衡模式。";
+"The certificate or provisioning profile has expired." = "证书或描述文件已过期。";
+"Removes the companion app from the output. Watch features will not be available." = "从输出包中移除配套的手表应用，相关功能将不可用。";
+"Stops other apps opening this app via custom links. This can break sign-in callbacks." = "其他应用将无法通过自定义链接打开此应用，可能导致第三方登录后无法跳回。";
+"Makes the app’s Documents folder accessible through Files. It may contain private data." = "允许在“文件”中访问此应用的 Documents 目录。该目录可能包含隐私数据。";
+
 /* Signing configuration and storage */
 "File is in use" = "文件正在使用中";
 "Invalid resource path" = "资源路径无效";

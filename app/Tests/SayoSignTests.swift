@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import UIKit
 @testable import SayoSign
 
 @MainActor
@@ -394,7 +395,9 @@ final class GreetingTests: XCTestCase {
 final class SigningStageTests: XCTestCase {
     func testEngineStagesMapToTheFourRealSteps() {
         XCTAssertEqual(SigningStage(engineStage: "copy"), .preparing)
+        XCTAssertEqual(SigningStage(engineStage: "profile"), .preparing)
         XCTAssertEqual(SigningStage(engineStage: "prepare"), .processing)
+        XCTAssertEqual(SigningStage(engineStage: "resources"), .processing)
         XCTAssertEqual(SigningStage(engineStage: "inject"), .processing)
         XCTAssertEqual(SigningStage(engineStage: "sign"), .signing)
         XCTAssertEqual(SigningStage(engineStage: "zip"), .completing)
@@ -437,6 +440,45 @@ final class IPAImportTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: Paths.library.appendingPathComponent(imported.id.uuidString).path))
 
         state.deleteLibrary(imported)
+    }
+
+    func testExportModifiesOnlyTheOutputCopyAndRendersIconSizes() async throws {
+        let state = AppState()
+        let bundle = "dev.sayosign.export." + UUID().uuidString.lowercased()
+        let ipa = try makeIPA(displayName: "Source", bundleID: bundle)
+        await state.importIPA(ipa)
+        let app = try XCTUnwrap(state.localApp(bundle))
+        defer { state.deleteLibrary(app) }
+        let source = state.appURL(app)
+        let icon = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { context in
+            context.cgContext.setFillColor(UIColor.red.cgColor)
+            context.cgContext.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        try icon.write(to: source.appendingPathComponent("AppIcon.png"))
+        var draft = PackageDraft()
+        draft.repairIcon = true
+        draft.properties["TestFlag"] = .init(kind: .boolean, flag: true)
+        let signed = state.signed
+        let result = try await state.exportModified(app, draft: draft, metadata: .init(name: "Copy", version: "2.0"),
+                                                    icon: nil, configuration: SigningConfiguration()) { _ in }
+        XCTAssertEqual(result.url.lastPathComponent, "Copy_2.0.ipa")
+        XCTAssertEqual(state.signed, signed)
+        XCTAssertFalse(state.processing.contains(app.id))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        fixtures.append(root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try SayoCore.unzip(result.url, to: root)
+        let copy = root.appendingPathComponent("Payload/Fixture.app")
+        let info = try PackageDraft.info(in: copy)
+        XCTAssertEqual(info["TestFlag"] as? Bool, true)
+        XCTAssertEqual(info["CFBundleDisplayName"] as? String, "Copy")
+        let names = try FileManager.default.contentsOfDirectory(atPath: copy.path).filter { $0.hasPrefix("SayoIcon-") }
+        let sizes = names.compactMap { UIImage(contentsOfFile: copy.appendingPathComponent($0).path)?.cgImage?.width }
+        XCTAssertEqual(sizes.sorted(), [76, 120, 152, 167, 180])
+        let original = try PackageDraft.info(in: source)
+        XCTAssertEqual(original["CFBundleDisplayName"] as? String, "Source")
+        XCTAssertNil(original["TestFlag"])
+        XCTAssertNil(original["CFBundleIcons"])
     }
 
     func testInvalidFileIsRejectedWithoutAddingARow() async throws {

@@ -63,8 +63,10 @@ final class IconCache {
         var best: (UIImage, CGFloat)?
         for n in names {
             let base = n.replacingOccurrences(of: ".png", with: "")
+            guard !base.isEmpty else { continue }
             for f in files where f.hasPrefix(base) && f.lowercased().hasSuffix(".png") {
-                if let img = UIImage(contentsOfFile: appDir.appendingPathComponent(f).path) {
+                guard let url = try? PackageDraft.item(f, in: appDir) else { continue }
+                if let img = UIImage(contentsOfFile: url.path) {
                     let s = img.size.width * img.scale
                     if best == nil || s > best!.1 { best = (img, s) }
                 }

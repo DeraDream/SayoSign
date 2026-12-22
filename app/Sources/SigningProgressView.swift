@@ -10,8 +10,8 @@ enum SigningStage: Int, CaseIterable {
 
     static func known(_ engineStage: String) -> SigningStage? {
         switch engineStage {
-        case "copy": return .preparing
-        case "prepare", "inject": return .processing
+        case "copy", "profile": return .preparing
+        case "resources", "prepare", "inject": return .processing
         case "sign": return .signing
         case "zip": return .completing
         default: return nil
@@ -36,6 +36,7 @@ struct SigningProgressView: View {
     @Environment(\.sayoAccent) private var accent
     let progress: Double
     let stage: String
+    let report: SigningReport
     let done: SignedApp?
     let error: String?
     let isContainer: Bool
@@ -47,13 +48,24 @@ struct SigningProgressView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var glow = false
+    @State private var showingLog = false
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            Spacer(minLength: 12)
-            mainCard
-            Spacer(minLength: 12)
+            if showingLog {
+                SigningLogView(report: report, outputSize: done?.size, error: error)
+                    .padding(.vertical, 12)
+                ProgressView(value: min(1, max(0, progress))).tint(Theme.mint)
+            } else {
+                GeometryReader { area in
+                    ScrollView(showsIndicators: false) {
+                        mainCard.frame(minHeight: area.size.height)
+                    }
+                }
+                .padding(.vertical, 10)
+            }
+            timing
             footer
         }
         .padding(.horizontal, 22)
@@ -63,7 +75,11 @@ struct SigningProgressView: View {
         // Keeping them in a background prevents them from widening the layout
         // and pushing the success card beyond the screen edges.
         .background(background.ignoresSafeArea())
+        .onChange(of: error) { value in
+            if value != nil { showingLog = true }
+        }
         .onAppear {
+            if failure { showingLog = true }
             withAnimation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.8)) {
                 appeared = true
             }
@@ -149,7 +165,20 @@ struct SigningProgressView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !success {
+            if let done {
+                VStack(spacing: 6) {
+                    Text(done.name + " · v" + done.version).font(SayoType.bodyStrong)
+                    if done.size > 0 {
+                        Text(L("Output size") + ": " + formatSize(done.size)).font(SayoType.caption)
+                        if let input = report.analysis?.bytes, input > done.size {
+                            let percent = Double(input - done.size) / Double(input) * 100
+                            Text(LF("Saved %@ compared with the unpacked files", formatSize(input - done.size)) + String(format: " · %.1f%%", percent))
+                                .font(SayoType.caption).foregroundColor(Theme.mint)
+                        }
+                    }
+                }
+                .multilineTextAlignment(.center).foregroundColor(.white)
+            } else {
                 stageList
             }
             if let error = error {
@@ -283,6 +312,27 @@ struct SigningProgressView: View {
         .padding(.horizontal, 7)
     }
 
+    private var timing: some View {
+        HStack {
+            if let elapsed = report.elapsed {
+                Text(L("Elapsed") + String(format: "  %.3f s", elapsed))
+            } else {
+                TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                    Text(L("Elapsed") + String(format: "  %.1f s", report.duration()))
+                }
+            }
+            Spacer()
+            if showingLog { Text("\(Int(progress * 100))%") }
+            Button { showingLog.toggle() } label: {
+                Label(L(showingLog ? "Signing" : "Signing log"), systemImage: showingLog ? "chart.pie.fill" : "list.bullet.rectangle")
+                    .foregroundColor(Theme.mint).frame(minHeight: 40)
+            }
+            .accessibilityIdentifier("sign.log")
+        }
+        .font(SayoType.captionStrong).monospacedDigit()
+        .foregroundColor(.white.opacity(0.8)).padding(.bottom, 6)
+    }
+
     private var footer: some View {
         Group {
             if success {
@@ -364,6 +414,8 @@ struct SigningProgressView: View {
     private var title: String {
         if success { return L("Signing Completed Successfully") }
         if failure { return L("Signing Failed") }
+        if stage == "resources" { return L("Applying package edits") }
+        if stage == "profile" { return L("Requesting profile from Apple") }
         if let known = SigningStage.known(stage) { return L(known.titleKey) }
         return stage.isEmpty ? L("Preparing IPA") : stage
     }

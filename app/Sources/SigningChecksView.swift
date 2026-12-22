@@ -1,0 +1,134 @@
+import SwiftUI
+
+/// Read-only local checks; no keychain prompt or network request. The signing engine
+/// still validates the actual identity, including profiles created on demand.
+struct SigningChecksView: View {
+    let app: LibraryApp
+    let root: URL
+    let certificate: StoredCertificate?
+    let target: String
+    let device: String
+    let options: ExtensionSigning
+    let unauthorizedGroups: Bool
+    let filename: String?
+    let draft: PackageDraft
+    @Environment(\.dismiss) private var dismiss
+    @State private var results: [Check] = []
+
+    private struct Check {
+        enum Status { case passed, review, pending }
+        let title: String
+        let detail: String
+        let status: Status
+        init(_ title: String, _ detail: String, _ status: Status) {
+            self.title = L(title); self.detail = detail; self.status = status
+        }
+    }
+
+    var body: some View {
+        NavigationView {
+            List {
+                if results.isEmpty { ProgressView() }
+                ForEach(results.indices, id: \.self) { index in
+                    let check = results[index]
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: check.status == .passed ? "checkmark.circle.fill" : check.status == .review ? "exclamationmark.triangle.fill" : "info.circle")
+                            .foregroundColor(check.status == .passed ? Theme.success : check.status == .review ? Theme.warning : Theme.textSecondary)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(check.title).font(SayoType.bodyStrong)
+                            Text(check.detail).font(SayoType.caption).foregroundColor(Theme.textSecondary)
+                        }
+                    }.padding(.vertical, 4)
+                }
+                Text(L("Local checks only. Revocation status is cached. Installation is not guaranteed."))
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            .navigationTitle(L("Preflight checks")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("Done")) { dismiss() } } }
+            .task {
+                let input = Input(app: app, root: root, certificate: certificate, target: target, device: device,
+                                  options: options, unauthorizedGroups: unauthorizedGroups, filename: filename, draft: draft)
+                let checks = await Task.detached(priority: .userInitiated) { input.run() }.value
+                if !Task.isCancelled { results = checks }
+            }
+        }.navigationViewStyle(.stack)
+    }
+
+    private struct Input {
+        let app: LibraryApp
+        let root: URL
+        let certificate: StoredCertificate?
+        let target: String
+        let device: String
+        let options: ExtensionSigning
+        let unauthorizedGroups: Bool
+        let filename: String?
+        let draft: PackageDraft
+
+        func run() -> [Check] {
+            var rows = [Check("Filename", filename ?? L("Invalid IPA filename"), filename == nil ? .review : .passed)]
+            if let values = try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+               let free = values.volumeAvailableCapacityForImportantUsage {
+                // A copy and an output archive can coexist. APFS cloning and compression may reduce this.
+                let estimate = min(Int64.max / 2, max(0, app.size)) * 2
+                rows.append(Check("Storage", LF("%@ available · about %@ recommended", formatSize(free), formatSize(estimate)),
+                                  free >= estimate ? .passed : .review))
+            } else { rows.append(Check("Storage", L("Unknown"), .pending)) }
+            do {
+                let info = try PackageDraft.info(in: root)
+                guard let executable = info["CFBundleExecutable"] as? String, !executable.contains("/") else {
+                    throw SayoError(L("This file is not a valid IPA"))
+                }
+                _ = try PackageDraft.item(executable, in: root)
+                for path in draft.resources.keys { _ = try PackageDraft.item(path, in: root) }
+                rows.append(Check("App", app.encrypted ? L("Encrypted") : app.name, app.encrypted ? .review : .passed))
+            } catch { rows.append(Check("App", error.localizedDescription, .review)) }
+            rows.append(Check("App Groups", unauthorizedGroups ? L("Remove unauthorized App Groups before signing.") : L("No unauthorized groups selected"),
+                              unauthorizedGroups ? .review : .passed))
+            guard let c = certificate else {
+                rows.append(Check("Certificate", L("Choose a certificate"), .review))
+                return rows
+            }
+            if c.ocsp == .revoked { rows.append(Check("Certificate", L("Revoked"), .review)) }
+            else if c.details.notAfter <= Date() || c.details.notBefore > Date() {
+                rows.append(Check("Certificate", L("Invalid certificate"), .review))
+            } else {
+                rows.append(Check("Certificate", c.nickname + " · OCSP: " + (c.ocsp == .good ? "✓" : L("Unknown")),
+                                  c.ocsp == .good ? .passed : .pending))
+            }
+            if c.fromAppleID {
+                rows.append(Check("Profile", L("Apple ID profiles are created during signing. App Groups are validated automatically."), .pending))
+                rows.append(Check("Bundle ID", target, .pending))
+                if options.mode == .preserve && app.hasPlugins { rows.append(Check("App extensions", L(ExtensionSigning.appleIDNotice), .review)) }
+                return rows
+            }
+            guard let profile = ExtensionSigning.Profile.read(c.profileURL) else {
+                rows.append(Check("Profile", L("Invalid provisioning profile"), .review))
+                return rows
+            }
+            guard let der = profile.certificates.first(where: { SayoCore.certDetails($0) == c.details }) else {
+                rows.append(Check("Profile", L("This profile was not made for this certificate"), .review))
+                return rows
+            }
+            let pattern = profile.details.bundleID
+            let matches = !target.isEmpty && !target.contains("*") &&
+                (pattern == "*" || target == pattern || (pattern.hasSuffix(".*") && target.hasPrefix(pattern.dropLast())))
+            let team = c.details.team.isEmpty ? c.profile.teamID : c.details.team
+            let issue = profile.issue(for: profile.details.isWildcard ? target : pattern, team: team, certificate: der, device: device)
+            rows.append(Check("Profile", issue ?? profile.details.name, issue == nil ? .passed : .review))
+            rows.append(Check("Bundle ID", matches ? target : target + " · " + LF("This profile only allows %@.", pattern), matches ? .passed : .review))
+            do {
+                let items = try ExtensionSigning.scan(root)
+                if items.isEmpty { rows.append(Check("App extensions", L("None"), .passed)) }
+                else if options.mode == .remove { rows.append(Check("App extensions", L("Remove app extensions"), .pending)) }
+                else {
+                    let plan = try options.match(items, original: app.bundleID, requested: target, main: profile, certificate: der)
+                    let issue = plan.compactMap(\.issue).first
+                    let summary = plan.isEmpty ? L("Automatic removes extensions with this profile.") : "\(plan.count) / \(items.count)"
+                    rows.append(Check("App extensions", issue ?? summary, issue == nil && !plan.isEmpty ? .passed : .review))
+                }
+            } catch { rows.append(Check("App extensions", error.localizedDescription, .review)) }
+            return rows
+        }
+    }
+}

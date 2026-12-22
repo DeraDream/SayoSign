@@ -843,6 +843,7 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     copy_provision(app, provision, provision_len, true, preserve_plugins);
     sctx c = { root_ents, extra, team, id, progress, pctx, 0, count_macho(app), preserve_plugins,
                o->shared_safari_id, new_bid, provision, provision_len };
+    if (progress) progress(pctx, 0.3, "sign");
     int rc = sign_bundle(&c, app, true, true);
     pl_free(root_ents);
     pl_free(extra);

@@ -248,8 +248,17 @@ enum SayoCore {
         if sayo_unzip(zip.path, dir.path, progressThunk, ctx) != 0 { throw SayoError.last("Unzip failed") }
     }
 
-    static func zip(_ dir: URL, to file: URL, level: Int32) throws {
-        if sayo_zip_dir(dir.path, file.path, level, nil, nil) != 0 { throw SayoError.last("Zip failed") }
+    static func zip(_ dir: URL, to file: URL, level: Int32, progress: ((Double) -> Void)? = nil) throws {
+        var last = -1
+        let box = ProgressBox { fraction, _ in
+            let percent = Int(fraction * 100)
+            guard percent > last else { return }
+            last = percent
+            progress?(fraction)
+        }
+        let ctx = Unmanaged.passRetained(box).toOpaque()
+        defer { Unmanaged<ProgressBox>.fromOpaque(ctx).release() }
+        if sayo_zip_dir(dir.path, file.path, level, progressThunk, ctx) != 0 { throw SayoError.last("Zip failed") }
     }
 
     static func extractDeb(_ deb: URL, to dir: URL) throws -> [URL] {

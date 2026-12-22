@@ -674,8 +674,19 @@ final class AppState: ObservableObject {
         for task in pending { await task.value }
     }
 
+    func exportModified(_ app: LibraryApp, draft: PackageDraft, metadata: PackageDraft.Metadata,
+                        icon: URL?, configuration: SigningConfiguration,
+                        progress: @escaping @MainActor (Double) -> Void) async throws -> PackageExport {
+        guard processing.insert(app.id).inserted else { throw SayoError(L("File is in use")) }
+        defer { processing.remove(app.id) }
+        return try await PackageExport.create(source: appURL(app), draft: draft, metadata: metadata,
+                                              icon: icon, configuration: configuration,
+                                              globalLevel: settings.compressionLevel, progress: progress)
+    }
+
     func performSign(app: LibraryApp, cert c: StoredCertificate, options: SayoCore.SignOptions, tweaks: [URL],
-                     configuration: SigningConfiguration = SigningConfiguration(),
+                     configuration: SigningConfiguration = SigningConfiguration(), draft: PackageDraft = PackageDraft(),
+                     onPacking: @escaping @MainActor (Int, PackingAnalysis?) -> Void = { _, _ in },
                      progress: @escaping @MainActor (Double, String) -> Void) async throws -> SignedApp {
         guard processing.insert(app.id).inserted else { throw SayoError(L("File is in use")) }
         defer { processing.remove(app.id) }
@@ -684,10 +695,10 @@ final class AppState: ObservableObject {
         let payload = workRoot.appendingPathComponent("Payload", isDirectory: true)
         let appCopy = payload.appendingPathComponent(app.appFolder)
         var opts = options
-        let level = configuration.compression ?? settings.compressionLevel
+        let smart = configuration.smartCompression == true
+        let level = smart ? 6 : (configuration.compression ?? settings.compressionLevel)
         guard (0...9).contains(level) else { throw SayoError(L("Invalid compression level")) }
-        let compression = Int32(level)
-        opts.compression = compression
+        opts.compression = Int32(level)
         let appName = opts.displayName.isEmpty ? app.name : opts.displayName
         let certName = c.nickname
         let viaAppleID = c.fromAppleID
@@ -700,7 +711,7 @@ final class AppState: ObservableObject {
             if opts.extensions.mode == .preserve, try !ExtensionSigning.scan(src).isEmpty {
                 throw ExtensionSigning.Failure(reason: L(ExtensionSigning.appleIDNotice))
             }
-            progress(0.02, L("Requesting profile from Apple"))
+            progress(0.02, "profile")
             let wanted = opts.bundleID.isEmpty ? app.bundleID : opts.bundleID
             let (p, finalID) = try await AppleAccount.profile(for: c, bundleID: wanted, name: appName, anisetteURL: settings.anisetteURL)
             profile = p
@@ -715,6 +726,7 @@ final class AppState: ObservableObject {
             guard let files = certificateFiles(c) else { throw SayoError(L("Certificate files are missing")) }
             profile = files.profile
         }
+        progress(0.04, "copy")
         let finalOpts = opts
         let profileData = profile
         do {
@@ -723,6 +735,12 @@ final class AppState: ObservableObject {
                 try fm.createDirectory(at: payload, withIntermediateDirectories: true)
                 try fm.copyItem(at: src, to: appCopy)
                 var o = finalOpts
+                if !draft.isEmpty || o.iconPNG != nil {
+                    await progress(0.12, "resources")
+                    try draft.prepareCopy(appCopy, icon: o.iconPNG)
+                    // The iOS renderer already emitted correctly sized iPhone and iPad icons.
+                    o.iconPNG = nil
+                }
                 var temp: [URL] = []
                 for t in tweaks {
                     if t.pathExtension.lowercased() == "deb" {
@@ -745,10 +763,11 @@ final class AppState: ObservableObject {
                         throw SayoError.last("Cannot prepare the app to run inside SayoSign")
                     }
                 }
+                await progress(0.16, "prepare")
                 try SayoCore.signApp(app: appCopy, profile: profileData, identity: ident, options: o) { f, s in
                     Task { @MainActor in progress(f * 0.92, s) }
                 }
-                Task { @MainActor in progress(0.93, "zip") }
+                await progress(0.93, "zip")
                 let info = NSDictionary(contentsOf: appCopy.appendingPathComponent("Info.plist")) as? [String: Any] ?? [:]
                 let finalID = info["CFBundleIdentifier"] as? String ?? ""
                 let finalVersion = info["CFBundleShortVersionString"] as? String ?? ""
@@ -756,10 +775,17 @@ final class AppState: ObservableObject {
                 let resultID = UUID()
                 let fileName = try configuration.outputName(app: finalName, version: finalVersion, id: finalID)
                 let folder = Paths.signed.appendingPathComponent(resultID.uuidString)
+                for t in temp { try? fm.removeItem(at: t) }
+                let analysis = PackingAnalysis.inspect(workRoot)
+                let effectiveLevel = smart ? (analysis?.recommendedLevel ?? level) : level
+                await onPacking(effectiveLevel, analysis)
                 try fm.createDirectory(at: folder, withIntermediateDirectories: false)
                 let out = folder.appendingPathComponent(fileName)
-                for t in temp { try? fm.removeItem(at: t) }
-                do { try SayoCore.zip(workRoot, to: out, level: compression) }
+                do {
+                    try SayoCore.zip(workRoot, to: out, level: Int32(effectiveLevel)) { fraction in
+                        Task { @MainActor in progress(0.93 + 0.06 * fraction, "zip") }
+                    }
+                }
                 catch { try? fm.removeItem(at: folder); throw error }
                 try? fm.removeItem(at: workRoot)
                 let size = (try? fm.attributesOfItem(atPath: out.path)[.size] as? NSNumber)?.int64Value ?? 0
