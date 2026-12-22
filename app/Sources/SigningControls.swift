@@ -15,16 +15,25 @@ struct SigningSectionHeader: View {
     let section: SigningSection
     var symbol: String? = nil
     var accessory: String? = nil
+    let changed: Bool
     let reset: () -> Void
 
     var body: some View {
         HStack(spacing: 4) {
             SectionLabel(title: L(section.rawValue), accessory: accessory, symbol: symbol)
-            Button(L("Reset"), action: reset)
-                .font(SayoType.captionStrong)
-                .frame(minHeight: 32)
-                .accessibilityLabel(L("Reset") + ": " + L(section.rawValue))
+            if changed { SigningResetButton(section: section, action: reset) }
         }
+    }
+}
+
+struct SigningResetButton: View {
+    let section: SigningSection
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(L("Reset")).font(SayoType.captionStrong).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }.accessibilityLabel(L("Reset") + ": " + L(section.rawValue))
     }
 }
 
@@ -55,6 +64,7 @@ struct SigningHelpToggle: View {
 struct SigningCompressionPicker: View {
     @Binding var configuration: SigningConfiguration
     let global: Int
+    @State private var explaining = false
 
     private var smart: Bool { configuration.smartCompression == true }
     private var selection: String {
@@ -74,7 +84,7 @@ struct SigningCompressionPicker: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 4) {
             Menu {
                 Button {
                     configuration.smartCompression = nil
@@ -101,10 +111,13 @@ struct SigningCompressionPicker: View {
             }
             .accessibilityIdentifier("sign.compression")
             if smart {
-                Text(L("Selects a compression level locally based on payload size and compressed media. Falls back to Balanced if analysis fails."))
-                    .font(SayoType.micro).foregroundColor(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
+                Button { explaining = true } label: {
+                    Image(systemName: "info.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel(L("Smart") + " · " + L("Compression"))
             }
+        }
+        .alert(L("Smart"), isPresented: $explaining) { Button(L("OK")) {} } message: {
+            Text(L("Selects a compression level locally based on payload size and compressed media. Falls back to Balanced if analysis fails."))
         }
     }
 }

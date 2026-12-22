@@ -593,6 +593,23 @@ final class AppGroupSigningTests: XCTestCase {
                        ["group.com.sayosign.widget"])
     }
 
+    func testWildcardUsesProfilePrefixAndRestoresExecutableMode() throws {
+        let identity = try AppGroupFixture.makeIdentity()
+        let profile = AppGroupFixture.profile(appID: "LEGACY1234.*", groups: nil, cert: identity.certificate)
+        let app = try AppGroupFixture.makeApp(mainProfile: profile, extensionProfile: profile)
+        defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent().deletingLastPathComponent()) }
+        let binary = app.appendingPathComponent("Test")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: binary.path)
+        var options = SayoCore.SignOptions()
+        options.extensions.mode = .remove
+        try SayoCore.signApp(app: app, profile: profile, identity: identity, options: options) { _, _ in }
+        let main = try AppGroupFixture.entitlements(in: binary)
+        XCTAssertEqual(main.xml["application-identifier"] as? String, "LEGACY1234.com.sayosign.appgroups.fixture")
+        XCTAssertEqual(main.xml["com.apple.developer.team-identifier"] as? String, AppGroupFixture.team)
+        let mode = try FileManager.default.attributesOfItem(atPath: binary.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(mode?.intValue, 0o755)
+    }
+
     func testExistingSigningPreservesProfileAppGroupsWhenNotManaged() throws {
         let identity = try AppGroupFixture.makeIdentity()
         let mainProfile = AppGroupFixture.profile(

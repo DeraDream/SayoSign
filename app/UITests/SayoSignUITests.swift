@@ -81,6 +81,11 @@ final class SayoSignUITests: XCTestCase {
             demo.tap()
             sleep(1)
             shot("02-sign-sheet-en")
+            XCTAssertTrue(app.textFields["sign.name"].exists)
+            XCTAssertFalse(app.switches["sign.exportOnly"].exists)
+            let advanced = app.buttons["Advanced settings"].firstMatch
+            if !advanced.isHittable { app.swipeUp() }
+            advanced.tap()
             app.swipeUp()
             sleep(1)
             shot("03-sign-sheet-options-en")
@@ -91,14 +96,17 @@ final class SayoSignUITests: XCTestCase {
         }
 
         tapTab(1, "04-certificates-en")
-        if app.buttons["certificates.appleid"].exists {
+        let add = app.buttons["certificates.add"]
+        if add.exists { add.tap() }
+        if app.buttons["certificates.appleid"].waitForExistence(timeout: 3) {
             app.buttons["certificates.appleid"].tap()
             sleep(2)
             shot("04b-apple-id-signin-en")
             if app.buttons["appleid.close"].exists { app.buttons["appleid.close"].tap() }
             sleep(1)
         }
-        if app.buttons["certificates.import"].exists {
+        if add.exists { add.tap() }
+        if app.buttons["certificates.import"].waitForExistence(timeout: 3) {
             app.buttons["certificates.import"].tap()
             sleep(2)
             shot("05-import-certificate-sheet-en")
@@ -279,7 +287,7 @@ final class SayoSignFeatureUITests: XCTestCase {
             XCTAssertFalse(app.buttons["settings.language"].exists,
                            "Hidden settings content must stay out of the accessibility tree")
         case 1:
-            XCTAssertTrue(app.buttons["certificates.import"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["certificates.add"].waitForExistence(timeout: 2) || app.buttons["certificates.import"].exists)
         case 2:
             XCTAssertTrue(app.buttons["sources.add"].waitForExistence(timeout: 5))
         default:
@@ -355,6 +363,11 @@ final class SayoSignFeatureUITests: XCTestCase {
 
         let sign = app.buttons["Sign"].firstMatch
         XCTAssertTrue(sign.waitForExistence(timeout: 5), "The signing screen should offer Sign")
+        let preflight = app.buttons["sign.preflight"]
+        XCTAssertTrue(preflight.waitForExistence(timeout: 3) && preflight.isHittable)
+        XCTAssertLessThanOrEqual(preflight.frame.maxY, sign.frame.minY + 1)
+        XCTAssertGreaterThan(preflight.frame.midX, sign.frame.midX)
+        XCTAssertFalse(app.buttons["Signing presets"].exists)
         if app.staticTexts["Add a certificate first"].exists {
             XCTAssertFalse(sign.isEnabled, "Signing must stay disabled until a certificate is selected")
         } else {

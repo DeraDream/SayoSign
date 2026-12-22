@@ -38,7 +38,7 @@ def main():
             "bundleIdentifier": info["CFBundleIdentifier"],
             "developerName": "DeraDream · Original by murk",
             "subtitle": "On-device IPA signing and installation",
-            "localizedDescription": "Sign and manage IPA files on your iPhone with signing presets, storage management and installation diagnostics.",
+            "localizedDescription": "Sign and manage IPA files on your iPhone with preflight checks, storage management and installation diagnostics.",
             "iconURL": icon,
             "tintColor": "#F0566E",
             "category": "utilities",

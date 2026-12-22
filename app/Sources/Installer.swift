@@ -172,6 +172,8 @@ struct Served {
         guard let own = Bundle.main.bundleIdentifier, !own.isEmpty else { return false }
         return bundleID.caseInsensitiveCompare(own) == .orderedSame
     }
+    var coverage = InstallCoverage()
+    var completed = false
     var keepAliveReleased = false
     var cleanupID: UUID?
 }
@@ -186,7 +188,6 @@ final class InstallServer: @unchecked Sendable {
     private var sessions: [String: Served] = [:]
     private struct Transfer {
         let token: String
-        var finished = false
     }
     private var transfers: [ObjectIdentifier: Transfer] = [:]
     private var connections: [ObjectIdentifier: NWConnection] = [:]
@@ -285,8 +286,8 @@ final class InstallServer: @unchecked Sendable {
 
     private func expire(_ token: String, after seconds: Int) {
         guard let session = sessions[token] else { return }
-        // A retried self-update gets a fresh window. Leave ordinary OTA deadlines unchanged.
-        let id = session.isSelfUpdate ? UUID() : nil
+        // Do not let a timer from a previous request expire a resumed download.
+        let id = UUID()
         sessions[token]?.cleanupID = id
         session.trace.note("Cleanup scheduled in \(seconds) s")
         queue.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak self] in
@@ -298,9 +299,9 @@ final class InstallServer: @unchecked Sendable {
     private func transferClosed(_ transfer: Transfer) {
         let token = transfer.token
         guard let session = sessions[token] else { return }
+        guard !transfers.values.contains(where: { $0.token == token }) else { return }
         if session.isSelfUpdate {
-            guard !transfers.values.contains(where: { $0.token == token }) else { return }
-            if transfer.finished {
+            if session.completed {
                 // Keep the URL valid for retries without holding the app awake for its own replacement.
                 sessions[token]?.keepAliveReleased = true
                 session.trace.note("Self-update IPA sent · releasing keep-alive")
@@ -309,7 +310,7 @@ final class InstallServer: @unchecked Sendable {
                 session.trace.note("Self-update transfer incomplete · retaining keep-alive for retry")
             }
         }
-        expire(token, after: 20)
+        expire(token, after: session.completed ? 20 : 120)
     }
 
     private func accept(_ c: NWConnection) {
@@ -460,7 +461,15 @@ final class InstallServer: @unchecked Sendable {
             else { respond(c, status: "404 Not Found", type: "text/plain", body: Data()) }
         case "/app.ipa":
             guard let s = served else { respond(c, status: "404 Not Found", type: "text/plain", body: Data()); return }
-            streamFile(c, session: s, head: method == "HEAD")
+            guard method == "GET" || method == "HEAD" else {
+                respond(c, status: "405 Method Not Allowed", type: "text/plain", body: Data()); return
+            }
+            let fields = head.components(separatedBy: "\r\n").dropFirst()
+            let ranges = fields.filter { $0.lowercased().hasPrefix("range:") }
+            // No validators are advertised, so If-Range must fetch a fresh copy.
+            let canResume = method == "GET" && ranges.count == 1 && !fields.contains { $0.lowercased().hasPrefix("if-range:") }
+            let range = canResume ? ranges.first.map { String($0.dropFirst(6)) } : nil
+            streamFile(c, session: s, head: method == "HEAD", range: range)
         default:
             respond(c, status: "404 Not Found", type: "text/plain", body: Data())
         }
@@ -477,7 +486,7 @@ final class InstallServer: @unchecked Sendable {
         return (try? PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)) ?? Data()
     }
 
-    private func streamFile(_ c: NWConnection, session: Served, head: Bool) {
+    private func streamFile(_ c: NWConnection, session: Served, head: Bool, range: String?) {
         let log = diagnostics[ObjectIdentifier(c)]
         let url = session.ipa
         let h: FileHandle
@@ -486,14 +495,24 @@ final class InstallServer: @unchecked Sendable {
             respond(c, status: "404 Not Found", type: "text/plain", body: Data())
             return
         }
-        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        let payload: InstallPayload
+        do {
+            let end = try h.seekToEnd()
+            guard let total = Int64(exactly: end), total > 0 else { throw URLError(.cannotOpenFile) }
+            payload = InstallPayload(size: total, range: range)
+            try h.seek(toOffset: UInt64(payload.bytes.lowerBound))
+        } catch {
+            try? h.close()
+            log?.note("IPA seek failed: \(InstallTrace.error(error))")
+            respond(c, status: "500 Internal Server Error", type: "text/plain", body: Data()); return
+        }
+        let size = payload.length
         var bytesSent: Int64 = 0
         var nextProgress = 10
-        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(size)\r\nConnection: close\r\n\r\n"
-        if head {
+        if head || payload.status == 416 {
             try? h.close()
-            c.send(content: Data(header.utf8), completion: .contentProcessed { error in
-                log?.response("200 headers", error: error)
+            c.send(content: payload.header, completion: .contentProcessed { error in
+                log?.response("\(payload.status) headers", error: error)
                 c.cancel()
             })
             return
@@ -503,11 +522,15 @@ final class InstallServer: @unchecked Sendable {
             session.trace.note("Self-update GET retry · keep-alive requested")
             keepAlive(true, owner: session.token)
         }
+        if !transfers.values.contains(where: { $0.token == session.token }) {
+            sessions[session.token]?.completed = false
+        }
         transfers[ObjectIdentifier(c)] = Transfer(token: session.token)
         func pump() {
             guard self.connections[ObjectIdentifier(c)] === c else { try? h.close(); return }
             let chunk: Data
-            do { chunk = try h.read(upToCount: 1 << 18) ?? Data() }
+            let remaining = min(1 << 18, size - bytesSent)
+            do { chunk = remaining == 0 ? Data() : try h.read(upToCount: Int(remaining)) ?? Data() }
             catch {
                 log?.reason = "IPA read failed: \(InstallTrace.error(error))"
                 log?.progress(bytesSent, size: size, stage: "read failed")
@@ -516,10 +539,12 @@ final class InstallServer: @unchecked Sendable {
             if chunk.isEmpty {
                 try? h.close()
                 c.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { error in
-                    if error == nil, size > 0, bytesSent == size, log?.method == "GET" {
-                        self.transfers[ObjectIdentifier(c)]?.finished = true
+                    if error == nil, bytesSent == size, self.transfers[ObjectIdentifier(c)] != nil,
+                       self.sessions[session.token]?.coverage.record(payload) == true {
+                        self.sessions[session.token]?.completed = true
                     }
-                    log?.reason = error.map { "final send: \($0)" } ?? (bytesSent == size ? "IPA sent" : "short read")
+                    let label = payload.length == payload.size ? "IPA sent" : "range sent"
+                    log?.reason = error.map { "final send: \($0)" } ?? (bytesSent == size ? label : "short read")
                     log?.progress(bytesSent, size: size, stage: log?.reason ?? "EOF")
                     c.cancel()
                 })
@@ -545,8 +570,8 @@ final class InstallServer: @unchecked Sendable {
                 pump()
             })
         }
-        c.send(content: Data(header.utf8), completion: .contentProcessed { error in
-            log?.response("200 headers", error: error)
+        c.send(content: payload.header, completion: .contentProcessed { error in
+            log?.response("\(payload.status) headers", error: error)
             if error != nil { try? h.close(); c.cancel(); return }
             log?.reason = "IPA transfer interrupted"
             pump()
@@ -646,17 +671,14 @@ enum Installer {
         }
     }
 
-    static func bundleInfo(ipa: URL, fallbackID: String, fallbackVersion: String) -> (String, String) {
-        (fallbackID, fallbackVersion)
-    }
-
     /// The manifest service base URL, or nil when installs go through the local HTTPS server.
     @MainActor
     static func manifestService(_ state: AppState) -> URL? {
         var s = state.settings.manifestService.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return nil }
         if !s.contains("://") { s = "https://" + s }
-        guard let u = URL(string: s), u.scheme == "https" else { return nil }
+        guard let u = URL(string: s), u.scheme == "https", let host = u.host, !host.isEmpty,
+              u.query == nil, u.fragment == nil else { return nil }
         return u
     }
 
@@ -666,7 +688,7 @@ enum Installer {
         switch state.settings.installMethod {
         case 1: return false
         case 2: return true
-        default: return app.viaAppleID == true && DeviceLink.isPaired
+        default: return (app.viaAppleID == true || app.requiresPairing == true) && DeviceLink.isPaired
         }
     }
 
@@ -676,9 +698,20 @@ enum Installer {
     @discardableResult
     static func install(_ app: SignedApp, state: AppState) async throws -> Bool {
         let pairing = usesPairing(app, state: state)
-        // OTA self-update test: temporarily disable the unconditional same-ID check.
-        // if let own = Bundle.main.bundleIdentifier, own.caseInsensitiveCompare(app.bundleID) == .orderedSame {
-        if pairing, let own = Bundle.main.bundleIdentifier, own.caseInsensitiveCompare(app.bundleID) == .orderedSame {
+        let ipa = state.ipaURL(app)
+        guard let file = try? ipa.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              file.isRegularFile == true, let length = file.fileSize, length > 0,
+              (app.size <= 0 || Int64(length) == app.size), FileManager.default.isReadableFile(atPath: ipa.path),
+              InstallCompatibility.validIdentifier(app.bundleID) else { throw SayoError(L("This file is not a valid IPA")) }
+        if let expiry = app.validUntil, expiry <= Date() { throw SayoError(L("The certificate or provisioning profile has expired.")) }
+        if let minimum = app.minimumOS, !InstallCompatibility.supports(minimum) { throw SayoError(LF("Requires iOS %@ or later.", minimum)) }
+        if app.allowsDirectInstall == false { throw SayoError(L("This profile does not allow direct installation.")) }
+        if app.requiresPairing == true && !pairing { throw SayoError(L("This profile requires pairing. Check Installation settings.")) }
+        // Allow genuine OTA self-updates, but do not replace this app just
+        // because a different app was assigned the active profile's fixed ID.
+        let source = app.libraryID.flatMap { id in state.library.first { $0.id == id } }
+        if let own = Bundle.main.bundleIdentifier, own.caseInsensitiveCompare(app.bundleID) == .orderedSame,
+           pairing || InstallCompatibility.wouldReplaceHost(source: source?.bundleID, target: app.bundleID) {
             throw SayoError(LF("This app got SayoSign's own bundle ID (%@), so installing it would replace SayoSign and iOS refuses. Sign SayoSign with another certificate, or use an Apple ID or a wildcard certificate for this app.", own))
         }
         guard state.installing.insert(app.id).inserted else { throw URLError(.resourceUnavailable) }
@@ -698,13 +731,16 @@ enum Installer {
         }
         let server = InstallServer.shared
         let service = manifestService(state)
-        guard pending.insert(app.bundleID).inserted else { return false }
+        if service == nil && !state.settings.manifestService.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw URLError(.badURL)
+        }
+        guard pending.insert(app.bundleID).inserted else { throw URLError(.resourceUnavailable) }
         defer { pending.remove(app.bundleID) }
         let trace = InstallTrace()
         trace.note("OTA start")
         let token = UUID().uuidString
         var iconData: Data?
-        if let lib = app.libraryID.flatMap({ id in state.library.first { $0.id == id } }), let img = state.icon(for: lib) {
+        if let source, let img = state.icon(for: source) {
             iconData = img.pngData()
         }
         let preparation = ProcessInfo.processInfo.systemUptime
@@ -716,7 +752,7 @@ enum Installer {
             trace.note("Server preparation failed: \(InstallTrace.error(error))", since: preparation)
             throw error
         }
-        let served = Served(ipa: state.ipaURL(app), bundleID: app.bundleID, version: app.version, title: app.name,
+        let served = Served(ipa: ipa, bundleID: app.bundleID, version: app.manifestVersion, title: app.name,
                             icon: iconData, token: token, trace: trace)
         server.serve(served)
         var manifest = "\(server.httpsBase)/manifest.plist?t=\(token)"
@@ -726,13 +762,13 @@ enum Installer {
             let strict = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
             func q(_ v: String) -> String { v.addingPercentEncoding(withAllowedCharacters: strict) ?? "" }
             let params = [("url", "\(server.httpBase)/app.ipa?t=\(token)"), ("id", app.bundleID),
-                          ("v", app.version), ("name", app.name)]
+                          ("v", served.version), ("name", app.name)]
             let query = params.map { "\($0.0)=\(q($0.1))" }.joined(separator: "&")
             var b = base.absoluteString
             while b.hasSuffix("/") { b.removeLast() }
             manifest = b + "/?" + query
         }
-        trace.note("Manifest \(service == nil ? "local" : "remote") · no preflight")
+        trace.note("Manifest \(service == nil ? "local" : "remote") · IPA ready (\(length) B)")
         let enc = manifest.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?"))) ?? manifest
         guard let u = URL(string: "itms-services://?action=download-manifest&url=\(enc)") else { trace.note("Invalid itms-services URL"); server.withdraw(token); throw URLError(.badURL) }
         let openedAt = ProcessInfo.processInfo.systemUptime

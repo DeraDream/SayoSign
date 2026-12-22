@@ -3,7 +3,7 @@ import SwiftUI
 struct SigningStorageView: View {
     enum Category: String, CaseIterable {
         case library = "Imported apps", signed = "Signed IPA files", history = "Signing history"
-        case presets = "Signing presets", plugins = "Saved plugins", icons = "Saved icons"
+        case plugins = "Saved plugins", icons = "Saved icons"
         case permissions = "Entitlement files", cache = "Temporary files", log = "Installation log"
 
         var badge: (symbol: String, tint: Color) {
@@ -11,7 +11,6 @@ struct SigningStorageView: View {
             case .library: return ("square.grid.2x2.fill", Theme.lilac)
             case .signed: return ("shippingbox.fill", Theme.coral)
             case .history: return ("clock.fill", Theme.info)
-            case .presets: return ("slider.horizontal.3", Theme.gold)
             case .plugins: return ("puzzlepiece.extension.fill", Theme.mint)
             case .icons: return ("photo.fill", Theme.rose)
             case .permissions: return ("lock.shield.fill", Theme.gold)
@@ -191,8 +190,8 @@ struct SigningStorageView: View {
             Item(category: .signed, file: state.ipaURL($0), title: state.ipaURL($0).lastPathComponent,
                  detail: $0.signedAt.formatted(), disabled: state.protectedIPA($0))
         }
-        rows += store.records.map {
-            Item(category: $0.originalID == nil ? .presets : .history, file: store.file($0.id), title: $0.name,
+        rows += store.history.map {
+            Item(category: .history, file: store.file($0.id), title: $0.name,
                  detail: ($0.originalID ?? "") + " " + $0.modified.formatted())
         }
         let refs = store.references
@@ -233,8 +232,8 @@ struct SigningStorageView: View {
                 case .signed:
                     guard let app = state.signed.first(where: { state.ipaURL($0) == file }),
                           state.deleteSigned(app) else { skipped = true; continue }
-                case .history, .presets:
-                    guard let record = store.records.first(where: { store.file($0.id) == file }) else { continue }
+                case .history:
+                    guard let record = store.history.first(where: { store.file($0.id) == file }) else { continue }
                     try store.remove(record.id)
                 case .plugins, .icons, .permissions:
                     let key = SigningAssets.key(file)

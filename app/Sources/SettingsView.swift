@@ -85,15 +85,9 @@ struct SettingsView: View {
             ZStack {
                 SayoBackground()
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 18) {
-                        BrandHeader(compact: true)
-                        PageTitle(eyebrow: L("Personalize"),
-                                  title: L("Settings"),
-                                  subtitle: L("Make SayoSign feel like yours."))
-                            .padding(.top, 2)
-                        identityCard
-
-                        SettingsPanel(title: L("Appearance and language"), subtitle: L("Choose how SayoSign looks."), symbol: "paintbrush.fill") {
+                    LazyVStack(spacing: 16) {
+                        PageTitle(title: L("Settings"))
+                        SettingsPanel {
                             HStack(spacing: 8) {
                                 AppearanceOption(title: L("System"), symbol: "circle.lefthalf.filled",
                                                  selected: state.settings.appearance == 0,
@@ -111,15 +105,14 @@ struct SettingsView: View {
                                     withAnimation(.easeInOut(duration: 0.2)) { state.settings.appearance = 2 }
                                 }
                             }
-                            DividerSoft().padding(.vertical, 4)
-                            SettingsLinkRow(title: L("Accent color"), subtitle: L("Buttons, links and selections"),
+                            DividerSoft()
+                            SettingsLinkRow(title: L("Accent color"),
                                             symbol: "paintpalette.fill", tint: Theme.coral,
                                             value: state.settings.accentHex, accessibilityID: "settings.accent") {
                                 editAccent = true
                             }
-                            DividerSoft().padding(.vertical, 4)
+                            DividerSoft()
                             SettingsLinkRow(title: L("Language"),
-                                            subtitle: L("Change the app language instantly"),
                                             symbol: "character.bubble.fill",
                                             tint: Theme.lilac,
                                             value: LocalizationManager.shared.language.nativeName,
@@ -128,7 +121,7 @@ struct SettingsView: View {
                             }
                         }
 
-                        SettingsPanel(title: L("Signing and installation"), symbol: "signature") {
+                        SettingsPanel {
                             settingsLink(L("Signing settings"), "signature", "settings.signing") {
                                 signingPanel
                             }
@@ -138,21 +131,16 @@ struct SettingsView: View {
                                 installationPanels
                             }
                             DividerSoft()
-                            settingsLink(L("Apple ID signing settings"), "applelogo", "settings.appleID") {
+                            settingsLink(L("Apple ID"), "applelogo", "settings.appleID") {
                                 accountPanel
                                 anisettePanel
                             }
                         }
 
-                        SettingsPanel(title: L("Storage"), symbol: "internaldrive.fill") {
-                            SettingsLinkRow(title: L("Manage storage"), subtitle: L("Apps, IPA files, settings and temporary files"), symbol: "internaldrive") {
-                                manageStorage = true
-                            }
-                        }
-
-                        SettingsPanel(title: L("Updates"), symbol: "arrow.triangle.2.circlepath") {
+                        SettingsPanel {
+                            SettingsLinkRow(title: L("Manage storage"), symbol: "internaldrive") { manageStorage = true }
+                            DividerSoft()
                             SettingsLinkRow(title: L("Check for Updates"),
-                                            subtitle: updates.release.map { updates.usingCache ? L("Cached result") + " · " + $0.version : LF("Latest release: %@", $0.version) } ?? L("Check GitHub Releases for a newer version."),
                                             symbol: "arrow.triangle.2.circlepath",
                                             tint: Theme.lilac,
                                             value: updates.statusText,
@@ -161,25 +149,10 @@ struct SettingsView: View {
                             }
                         }
 
-                        SettingsPanel(title: L("About"), symbol: "info.circle.fill") {
-                            SettingsLinkRow(title: L("About & credits"),
-                                            subtitle: "SayoSign " + version,
-                                            symbol: "heart.text.square.fill",
-                                            tint: Theme.coral,
+                        SettingsPanel {
+                            SettingsLinkRow(title: L("About & credits"), symbol: "info.circle.fill", value: version,
                                             accessibilityID: "settings.about") { about = true }
-                            DividerSoft()
-                            Link(destination: URL(string: SayoProject.github)!) {
-                                linkRow(title: "GitHub", symbol: "chevron.left.forwardslash.chevron.right")
-                            }
-                            DividerSoft()
-                            Link(destination: URL(string: SayoProject.github + "#readme")!) {
-                                linkRow(title: L("Website"), symbol: "safari")
-                            }
-                            DividerSoft()
-                            designerStrip
                         }
-
-                        PageFooter(version: version)
                     }
                     .padding(.horizontal, Theme.Space.screen)
                     .padding(.top, 8)
@@ -468,88 +441,6 @@ struct SettingsView: View {
         Anisette.presets.first { $0.url == state.settings.anisetteURL }?.name ?? L("Custom")
     }
 
-    private var identityCard: some View {
-        Button {
-            Haptics.light()
-            about = true
-        } label: {
-            HStack(spacing: 14) {
-                BrandMark(size: 62)
-                    .shadow(color: Theme.rose.opacity(0.22), radius: 12, y: 6)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("SayoSign")
-                        .font(.system(.title2, design: .rounded).weight(.bold))
-                        .foregroundStyle(Theme.gradient)
-                    Text(L("On-device IPA signer"))
-                        .font(SayoType.subheadline)
-                        .foregroundColor(Theme.textSecondary)
-                    HStack(spacing: 5) {
-                        Text("v" + version)
-                        Text("·")
-                        Text(L("Designed with care"))
-                    }
-                    .font(SayoType.micro)
-                    .foregroundColor(Theme.textTertiary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(Theme.textTertiary)
-                    .flipsForRightToLeftLayoutDirection(true)
-            }
-            .padding(15)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Theme.surface)
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
-                    .shadow(color: Theme.rose.opacity(0.05), radius: 18, y: 8)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        }
-        .buttonStyle(PressableStyle())
-    }
-
-    private func linkRow(title: String, symbol: String) -> some View {
-        HStack(spacing: 12) {
-            IconBadge(symbol: symbol, tint: Theme.textSecondary, size: 32)
-            Text(title)
-                .font(SayoType.bodyStrong)
-                .foregroundColor(Theme.textPrimary)
-            Spacer()
-            Image(systemName: "arrow.up.right")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(Theme.textTertiary)
-        }
-        .padding(.vertical, 9)
-        .contentShape(Rectangle())
-    }
-
-    private var designerStrip: some View {
-        HStack(spacing: 11) {
-            ZStack {
-                Circle()
-                    .fill(Theme.rose.opacity(0.12))
-                    .frame(width: 34, height: 34)
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(Theme.rose)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L("Designed with love by"))
-                    .font(SayoType.micro)
-                    .foregroundColor(Theme.textTertiary)
-                Link("@abdulmajeedG", destination: URL(string: "https://t.me/abdulmajeedG")!)
-                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                    .foregroundColor(Theme.coral)
-            }
-            Spacer()
-            Image(systemName: "paperplane.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(Theme.coral.opacity(0.7))
-        }
-        .padding(.vertical, 9)
-    }
 }
 
 // MARK: - Settings building blocks
@@ -625,7 +516,7 @@ struct SettingsPanel<Content: View>: View {
     var footer: String? = nil
     let content: Content
 
-    init(title: String, subtitle: String? = nil, symbol: String, footer: String? = nil,
+    init(title: String = "", subtitle: String? = nil, symbol: String = "", footer: String? = nil,
          @ViewBuilder content: () -> Content) {
         self.title = title
         self.subtitle = subtitle
@@ -636,8 +527,8 @@ struct SettingsPanel<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            SectionLabel(title: title, subtitle: subtitle, symbol: symbol)
-            VStack(alignment: .leading, spacing: 4) {
+            if !title.isEmpty { SectionLabel(title: title, subtitle: subtitle, symbol: symbol) }
+            VStack(alignment: .leading, spacing: title.isEmpty ? 0 : 4) {
                 content
             }
             .padding(.horizontal, 14)
@@ -647,7 +538,6 @@ struct SettingsPanel<Content: View>: View {
                 RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                     .fill(Theme.surface)
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
-                    .shadow(color: Color.black.opacity(0.03), radius: 14, y: 6)
             )
             if let footer = footer {
                 Text(footer)
@@ -684,31 +574,6 @@ struct SettingsValueRow: View {
         }
         .padding(.vertical, 10)
         .contentShape(Rectangle())
-    }
-}
-
-struct PageFooter: View {
-    let version: String
-    var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 5) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 8))
-                    .foregroundColor(Theme.coral.opacity(0.7))
-                Text("SayoSign " + version)
-                Text("·")
-                Text("GPL-3.0")
-            }
-            .font(SayoType.micro)
-            .foregroundColor(Theme.textTertiary)
-            Text(L("Made with 🎀 by murk. Licensed under GPL-3.0. Icon uses Twemoji (CC-BY 4.0)."))
-                .font(.system(size: 9.5))
-                .foregroundColor(Theme.textTertiary.opacity(0.85))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.top, 8)
-        .padding(.horizontal, 16)
     }
 }
 

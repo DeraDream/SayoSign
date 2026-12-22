@@ -20,9 +20,15 @@ void sayo_buf_init(sayo_buf *b) { b->data = NULL; b->len = 0; b->cap = 0; }
 void sayo_buf_free(sayo_buf *b) { free(b->data); sayo_buf_init(b); }
 
 int sayo_buf_reserve(sayo_buf *b, size_t extra) {
-    if (b->len + extra <= b->cap) return 0;
+    if (extra > SIZE_MAX - b->len) { sayo_set_error("buffer too large"); return -1; }
+    size_t need = b->len + extra;
+    if (need <= b->cap) return 0;
+    // Leave room for a Mach-O signature without doubling large allocations.
     size_t nc = b->cap ? b->cap : 256;
-    while (nc < b->len + extra) nc *= 2;
+    if (need >= 8 * 1024 * 1024) {
+        size_t slack = need / 32;
+        nc = slack <= SIZE_MAX - need ? need + slack : need;
+    } else while (nc < need) nc *= 2;
     uint8_t *p = realloc(b->data, nc);
     if (!p) { sayo_set_error("out of memory"); return -1; }
     b->data = p;
@@ -82,6 +88,6 @@ int sayo_write_file(const char *path, const void *p, size_t n) {
     FILE *f = fopen(path, "wb");
     if (!f) { sayo_set_error("cannot create %s", path); return -1; }
     if (n && fwrite(p, 1, n, f) != n) { fclose(f); sayo_set_error("cannot write %s", path); return -1; }
-    fclose(f);
+    if (fclose(f)) { sayo_set_error("cannot finish writing %s", path); return -1; }
     return 0;
 }

@@ -8,6 +8,7 @@ struct SigningChecksView: View {
     let certificate: StoredCertificate?
     let target: String
     let device: String
+    let minimumOS: String
     let options: ExtensionSigning
     let unauthorizedGroups: Bool
     let filename: String?
@@ -46,7 +47,7 @@ struct SigningChecksView: View {
             .navigationTitle(L("Preflight checks")).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("Done")) { dismiss() } } }
             .task {
-                let input = Input(app: app, root: root, certificate: certificate, target: target, device: device,
+                let input = Input(app: app, root: root, certificate: certificate, target: target, device: device, minimumOS: minimumOS,
                                   options: options, unauthorizedGroups: unauthorizedGroups, filename: filename, draft: draft)
                 let checks = await Task.detached(priority: .userInitiated) { input.run() }.value
                 if !Task.isCancelled { results = checks }
@@ -60,6 +61,7 @@ struct SigningChecksView: View {
         let certificate: StoredCertificate?
         let target: String
         let device: String
+        let minimumOS: String
         let options: ExtensionSigning
         let unauthorizedGroups: Bool
         let filename: String?
@@ -67,6 +69,9 @@ struct SigningChecksView: View {
 
         func run() -> [Check] {
             var rows = [Check("Filename", filename ?? L("Invalid IPA filename"), filename == nil ? .review : .passed)]
+            if !minimumOS.isEmpty {
+                rows.append(Check("Minimum iOS", minimumOS, InstallCompatibility.supports(minimumOS) ? .passed : .review))
+            }
             if let values = try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
                let free = values.volumeAvailableCapacityForImportantUsage {
                 // A copy and an output archive can coexist. APFS cloning and compression may reduce this.
@@ -111,12 +116,15 @@ struct SigningChecksView: View {
                 return rows
             }
             let pattern = profile.details.bundleID
-            let matches = !target.isEmpty && !target.contains("*") &&
-                (pattern == "*" || target == pattern || (pattern.hasSuffix(".*") && target.hasPrefix(pattern.dropLast())))
+            let host = ExtensionSigning.hostID(original: app.bundleID, requested: target, profile: profile.details)
+            let valid = InstallCompatibility.validIdentifier(host)
+            let matches = valid && (profile.details.isWildcard || host == pattern)
             let team = c.details.team.isEmpty ? c.profile.teamID : c.details.team
-            let issue = profile.issue(for: profile.details.isWildcard ? target : pattern, team: team, certificate: der, device: device)
+            let issue = profile.issue(for: profile.details.isWildcard ? host : pattern, team: team, certificate: der, device: device)
+                ?? (!profile.details.allDevices && profile.details.devices.isEmpty ? L("This profile does not allow direct installation.") : nil)
             rows.append(Check("Profile", issue ?? profile.details.name, issue == nil ? .passed : .review))
-            rows.append(Check("Bundle ID", matches ? target : target + " · " + LF("This profile only allows %@.", pattern), matches ? .passed : .review))
+            let summary = valid ? (matches ? host : host + " · " + LF("This profile only allows %@.", pattern)) : L("Invalid Bundle ID")
+            rows.append(Check("Bundle ID", summary, matches ? .passed : .review))
             do {
                 let items = try ExtensionSigning.scan(root)
                 if items.isEmpty { rows.append(Check("App extensions", L("None"), .passed)) }

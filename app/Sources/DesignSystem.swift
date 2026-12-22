@@ -31,33 +31,18 @@ enum Haptics {
 // MARK: - Headers
 
 struct PageTitle: View {
-    let eyebrow: String?
     let title: String
-    let subtitle: String?
-    var count: Int? = nil
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if let eyebrow = eyebrow, !eyebrow.isEmpty {
-                Text(eyebrow.uppercased())
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                    .tracking(1.5)
-                    .foregroundColor(Theme.coral)
-            }
-            HStack(spacing: 9) {
-                Text(title)
-                    .font(SayoType.hero)
-                    .foregroundColor(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let count { CountBadge(count: count, tint: Theme.lilac) }
-            }
-            if let subtitle = subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(SayoType.subheadline)
-                    .foregroundColor(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(title).font(SayoType.display).foregroundColor(Theme.textPrimary)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct AddPageIcon: View {
+    var body: some View {
+        Image(systemName: "plus").font(.system(size: 18, weight: .semibold))
+            .frame(width: 44, height: 44).contentShape(Rectangle())
     }
 }
 
@@ -608,25 +593,11 @@ struct AppearanceOption: View {
             Haptics.selection()
             action()
         } label: {
-            VStack(spacing: 7) {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundColor(selected ? accent.onFill : Theme.textSecondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 13)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                    .fill(selected ? accent.fill : Theme.surfaceInset)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                    .stroke(selected ? Color.white.opacity(0.18) : Theme.border.opacity(0.8), lineWidth: 0.7)
-            )
+            Label(title, systemImage: symbol)
+                .font(SayoType.captionStrong).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundColor(selected ? accent.onFill : Theme.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(selected ? accent.fill : Theme.surfaceInset, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
         }
         .buttonStyle(PressableStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])

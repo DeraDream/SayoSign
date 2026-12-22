@@ -46,6 +46,17 @@ struct SignedApp: Codable, Identifiable, Hashable {
     var viaAppleID: Bool? = nil
     /// Prepared to run inside SayoSign (LiveContainer-style), not to be installed.
     var container: Bool? = nil
+    // Optional for records created before OTA metadata was recorded.
+    var build: String? = nil
+    var minimumOS: String? = nil
+    var validUntil: Date? = nil
+    var requiresPairing: Bool? = nil
+    var allowsDirectInstall: Bool? = nil
+
+    var manifestVersion: String {
+        if let build, !build.isEmpty { return build }
+        return version.isEmpty ? "1" : version
+    }
 }
 
 struct StoredCertificate: Codable, Identifiable, Hashable {

@@ -9,6 +9,7 @@ struct ExtensionSigningView: View {
     @Binding var mode: AppExtensionMode
     @Binding var selected: [String: String]
     @Binding var notice: String?
+    let changed: Bool
     let onReset: () -> Void
     @State private var items: [ExtensionSigning.Item] = []
     @State private var issue: String?
@@ -43,7 +44,7 @@ struct ExtensionSigningView: View {
         let preview = Preview(options: options, certificate: certificate, requested: requested)
         VStack(alignment: .leading, spacing: 10) {
             SigningSectionHeader(section: .extensions, symbol: "puzzlepiece.extension.fill",
-                                 accessory: items.isEmpty ? nil : String(items.count), reset: onReset)
+                                 accessory: items.isEmpty ? nil : String(items.count), changed: changed, reset: onReset)
             SayoCard {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {

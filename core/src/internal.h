@@ -101,6 +101,7 @@ int macho_add_rpath(const char *path, const char *rpath);
 int cms_sign(const sayo_identity *id, const uint8_t *cd, size_t cd_len,
              const uint8_t cd_hash256[32], sayo_buf *out);
 
+int resource_hashes(const char *path, uint8_t *scratch, size_t capacity, uint8_t h1[20], uint8_t h2[32]);
 int code_resources(const char *bundle_dir, const char *main_exec_name,
                    const strlist *nested_rel, const uint8_t (*nested_cdhash)[20],
                    const char **nested_req, sayo_buf *xml);

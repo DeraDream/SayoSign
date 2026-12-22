@@ -18,6 +18,8 @@ struct SignView: View {
     @State private var entitlements: URL?
     @State private var appGroups = AppGroupsModel(authorized: [])
     @State private var appGroupsManaged = false
+    @State private var originalGroups: [String] = []
+    @State private var installFailure: InstallFailure?
     @State private var newAppGroup = ""
     @State private var appGroupIssue: AppGroupAddIssue?
     @State private var extensionMode = AppExtensionMode.automatic
@@ -46,10 +48,7 @@ struct SignView: View {
     @State private var exporting: UUID?
     @State private var exportFile: PackageExport?
     @State private var savedPlugins: [URL] = []
-    @State private var pendingConfig: SigningConfiguration?
-    @State private var pendingHistory = false
     @State private var initialized = false
-    @State private var presets = false
     @State private var installing = false
     @State private var advanced = false
     @State private var reset: SigningSection?
@@ -78,7 +77,7 @@ struct SignView: View {
     }
 
     private var canSign: Bool {
-        !signing && exporting == nil && preview != nil && (exportOnly || (cert != nil && !appGroups.hasUnauthorized))
+        !signing && exporting == nil && preview != nil && (exportOnly || (cert != nil && !app.encrypted && !appGroups.hasUnauthorized))
     }
 
     private var showSigningExperience: Bool {
@@ -92,13 +91,9 @@ struct SignView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 16) {
                         topBar
-                        appSummary
-
                         detailsSection
-                        if !exportOnly { certificateSection }
                         packagingPanel
                         advancedPanel
-                        configurationPanel
                         if let e = error { BannerView(kind: .error, text: e) }
                     }
                     .padding(.horizontal, Theme.Space.screen)
@@ -141,6 +136,9 @@ struct SignView: View {
                     )
                     .transition(.opacity)
                     .zIndex(30)
+                    .alert(item: $installFailure) { failure in
+                        failure.alert { Task { await install(failure.app) } }
+                    }
                 }
             }
             .navigationBarHidden(true)
@@ -154,18 +152,6 @@ struct SignView: View {
                 PackageEditor(page: page, app: state.appURL(app), draft: $package)
             }
             .sheet(isPresented: $checks) { preflight }
-            .sheet(isPresented: $presets, onDismiss: {
-                if let config = pendingConfig {
-                    pendingConfig = nil
-                    apply(config, history: pendingHistory)
-                }
-            }) {
-                SigningPresetsView(current: snapshot, defaults: defaults, originalID: app.bundleID) { config, history in
-                    pendingHistory = history
-                    pendingConfig = config
-                    presets = false
-                }
-            }
             .onAppear { initialize() }
             .alert(L("Signing settings"), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
                 Button(L("OK")) { notice = nil }
@@ -184,6 +170,7 @@ struct SignView: View {
         SigningChecksView(app: app, root: state.appURL(app), certificate: cert,
                           target: requestedBundle.isEmpty ? app.bundleID : requestedBundle,
                           device: state.settings.udid.trimmingCharacters(in: .whitespacesAndNewlines),
+                          minimumOS: effectiveMinimum,
                           options: state.extensionOptions(mode: extensionMode, selected: extensionProfiles, certificate: cert),
                           unauthorizedGroups: appGroups.hasUnauthorized, filename: preview, draft: package)
     }
@@ -204,22 +191,18 @@ struct SignView: View {
             }
             .disabled(signing)
             .accessibilityLabel(L("Close"))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L(exportOnly ? "Export IPA" : "Sign"))
-                    .font(.system(.title3, design: .rounded).weight(.bold))
-                    .foregroundColor(Theme.textPrimary)
-                Text(exportOnly ? L("Export without signing") : L("Review and sign"))
-                    .font(SayoType.micro)
-                    .foregroundColor(signing ? Theme.coral : Theme.textTertiary)
-            }
+            Spacer()
+            Text(L(exportOnly ? "Export IPA" : "Sign")).font(SayoType.title3).accessibilityAddTraits(.isHeader)
             Spacer()
             if signing {
                 ProgressRing(progress: progress, lineWidth: 4, size: 38)
             } else {
                 Menu {
-                    Button(L("Signing presets")) { presets = true }
-                    Button(L("Reset all settings"), role: .destructive) { reset = .all }
-                } label: { Image(systemName: "ellipsis.circle").font(.title2) }
+                    historyMenu
+                    if basicChanged || packagingChanged || advancedCount > 0 || cert?.id != state.selectedCertificate?.id {
+                        Button(L("Reset all settings"), role: .destructive) { reset = .all }
+                    }
+                } label: { Image(systemName: "ellipsis.circle").font(.title2).frame(width: 44, height: 44) }
             }
         }
     }
@@ -229,7 +212,7 @@ struct SignView: View {
             HStack(spacing: 14) {
                 Button { pick(.icon) } label: {
                     ZStack(alignment: .bottomTrailing) {
-                        AppIconView(image: iconImage ?? state.icon(for: app), size: 68)
+                        AppIconView(image: iconImage ?? state.icon(for: app), size: 52)
                         Image(systemName: "pencil")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundColor(accent.onFill)
@@ -243,21 +226,13 @@ struct SignView: View {
                 .accessibilityLabel(L("Change icon"))
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(name.isEmpty ? app.name : name)
-                        .font(.system(.title3, design: .rounded).weight(.bold))
-                        .foregroundColor(Theme.textPrimary)
-                        .lineLimit(2)
-                    Text(forcedBundle ?? (bundleID.isEmpty ? app.bundleID : bundleID))
-                        .font(SayoType.micro)
-                        .foregroundColor(Theme.textTertiary)
-                        .lineLimit(1)
-                    HStack(spacing: 5) {
-                        Pill(text: "v" + (version.isEmpty ? app.version : version))
-                        Pill(text: formatSize(app.size), color: Theme.textSecondary)
-                        if app.encrypted { Pill(text: L("Encrypted"), color: Theme.danger) }
-                    }
+                    TextField("", text: $name, prompt: Text(app.name).foregroundColor(Theme.textPrimary))
+                        .font(SayoType.title3).disableAutocorrection(true)
+                        .accessibilityLabel(L("Name")).accessibilityIdentifier("sign.name")
+                    Text(formatSize(app.size)).font(SayoType.caption).foregroundColor(Theme.textSecondary)
                 }
-                Spacer(minLength: 0)
+                if basicChanged { SigningResetButton(section: .basic) { reset = .basic } }
+                else { Image(systemName: "pencil").foregroundColor(Theme.textTertiary).accessibilityHidden(true) }
             }
             if app.encrypted {
                 DividerSoft()
@@ -272,20 +247,13 @@ struct SignView: View {
                 }
             }
         }
-        .padding(15)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .fill(Theme.surface)
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
-                .shadow(color: Color.black.opacity(0.035), radius: 14, y: 6)
-        )
+        .padding(.vertical, 12)
     }
 
     // MARK: - Certificate
 
     private var certificateSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: L("Certificate"))
+        VStack(alignment: .leading, spacing: 0) {
             if state.certificates.isEmpty {
                 Button {
                     Haptics.light()
@@ -307,12 +275,7 @@ struct SignView: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(Theme.coral)
                     }
-                    .padding(14)
-                    .background(
-                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                            .fill(Theme.surface)
-                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.coral.opacity(0.22), lineWidth: 0.8))
-                    )
+                    .padding(.vertical, 10)
                 }
                 .buttonStyle(PressableStyle())
             } else {
@@ -328,61 +291,22 @@ struct SignView: View {
                             }
                         }
                     } label: {
-                        HStack(spacing: 12) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(Theme.inkGradient)
-                                    .frame(width: 42, height: 42)
-                                Image(systemName: cert?.fromAppleID == true ? "applelogo" : "seal.fill")
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundColor(.white)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(cert?.nickname ?? L("Choose a certificate"))
-                                    .font(SayoType.bodyStrong)
-                                    .foregroundColor(Theme.textPrimary)
-                                    .lineLimit(1)
-                                Text(cert?.profile.teamName ?? "")
-                                    .font(SayoType.micro)
-                                    .foregroundColor(Theme.textTertiary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            if state.certificates.count > 1 {
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(Theme.textTertiary)
-                            }
-                        }
-                        .padding(13)
-                        .background(
-                            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                                .fill(Theme.surface)
-                                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
-                        )
+                        SettingsValueRow(title: L("Certificate"), value: cert?.nickname ?? L("Choose a certificate"),
+                                         symbol: cert?.fromAppleID == true ? "applelogo" : "seal.fill",
+                                         tint: certificateTint)
                     }
                     .accessibilityLabel(L("Change certificate"))
-                    if let c = cert {
-                        HStack(spacing: 8) {
-                            StatusDot(status: c.ocsp, expired: c.isExpired)
-                            Pill(text: LF("%d days left", c.daysLeft), color: c.daysLeft < 14 ? Theme.warning : Theme.success)
-                            Spacer()
-                            Text(c.profile.isWildcard ? L("Wildcard profile") : c.profile.bundleID)
-                                .font(SayoType.micro)
-                                .foregroundColor(Theme.textTertiary)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 3)
-                        certificateWarnings(c)
-                    }
+                    .accessibilityValue(cert?.nickname ?? "")
+                    if let c = cert { certificateWarnings(c) }
                 }
             }
-            Button { checks = true } label: {
-                Label(L("Preflight checks"), systemImage: "checklist").font(SayoType.captionStrong)
-                    .frame(maxWidth: .infinity, alignment: .trailing).padding(.vertical, 4)
-            }
-            .accessibilityIdentifier("sign.preflight")
         }
+    }
+
+    private var certificateTint: Color {
+        guard let c = cert else { return Theme.textSecondary }
+        if c.ocsp == .revoked || c.details.notAfter <= Date() || (!c.fromAppleID && c.isExpired) { return Theme.danger }
+        return c.ocsp == .good ? Theme.success : Theme.warning
     }
 
     @ViewBuilder
@@ -399,6 +323,12 @@ struct SignView: View {
                 BannerView(kind: .error, text: L("Device not included in profile"))
             }
         }
+        if !c.fromAppleID, !c.profile.allDevices, c.profile.devices.isEmpty {
+            BannerView(kind: .warning, text: L("This profile does not allow direct installation."))
+        }
+        if packing.install && !inside && !InstallCompatibility.supports(effectiveMinimum) {
+            BannerView(kind: .error, text: LF("Requires iOS %@ or later.", effectiveMinimum))
+        }
         if appGroups.hasUnauthorized && !advanced {
             BannerView(kind: .error, text: L("Remove unauthorized App Groups before signing."))
         }
@@ -408,25 +338,20 @@ struct SignView: View {
 
     private var detailsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SigningSectionHeader(section: .basic, symbol: "app.fill") { reset = .basic }
-            if let fb = explicitBundle {
-                Text(keepOwnID ? LF("This profile only allows %@.", fb) : LF("The bundle ID will be replaced with %@.", fb))
-                    .font(SayoType.caption).foregroundColor(Theme.textSecondary)
+            if let fb = explicitBundle, keepOwnID, requestedBundle != fb {
+                Button { withAnimation { advanced = true } } label: {
+                    Label(LF("This profile only allows %@.", fb) + " · " + L("Advanced settings"), systemImage: "exclamationmark.triangle.fill")
+                        .font(SayoType.caption).foregroundColor(Theme.warning).multilineTextAlignment(.leading)
+                }
             }
-            if !exportOnly, !inside, cert?.fromAppleID == false, let ownID = Bundle.main.bundleIdentifier,
-               (requestedBundle.isEmpty ? app.bundleID : requestedBundle).caseInsensitiveCompare(ownID) == .orderedSame {
+            if !exportOnly, !inside, cert?.fromAppleID == false,
+               InstallCompatibility.wouldReplaceHost(source: app.bundleID, target: requestedBundle) {
                 BannerView(kind: .error, text: L("SayoSign itself has this bundle ID. An app signed with this certificate cannot be installed while SayoSign uses the same ID."))
             }
             VStack(spacing: 0) {
-                if explicitBundle != nil {
-                    ToggleRow(title: L("Keep the app's own bundle ID"),
-                              symbol: "number.square.fill",
-                              isOn: $keepOwnID)
-                    DividerSoft()
-                }
-                SayoLabeledField(title: L("Name"), text: $name, placeholder: app.name)
+                appSummary
                 DividerSoft()
-                SayoLabeledField(title: L("Bundle ID"), text: $bundleID, placeholder: forcedBundle ?? app.bundleID, mono: true)
+                SayoLabeledField(title: L("Bundle ID"), text: forcedBundle.map { Binding.constant($0) } ?? $bundleID, placeholder: app.bundleID, mono: true)
                     .disabled(forcedBundle != nil)
                     .opacity(forcedBundle != nil ? 0.55 : 1)
                 DividerSoft()
@@ -451,18 +376,30 @@ struct SignView: View {
                     IconBadge(symbol: "slider.horizontal.3", tint: Theme.coral, size: 32)
                     Text(L("Advanced settings")).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
                     Spacer()
+                    if advancedCount > 0 { Text(LF("%d changes", advancedCount)).font(SayoType.captionStrong) }
                     Image(systemName: "chevron.down").rotationEffect(.degrees(advanced ? 180 : 0))
                 }
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(Theme.surface))
             }
+            .accessibilityLabel(L("Advanced settings"))
+            .accessibilityValue(advancedCount > 0 ? LF("%d changes", advancedCount) : "")
             if advanced {
+                SettingsPanel {
+                    if explicitBundle != nil {
+                        ToggleRow(title: L("Keep the app's own bundle ID"), symbol: "number.square.fill", isOn: $keepOwnID)
+                        DividerSoft()
+                    }
+                    ToggleRow(title: L("Export without signing"), symbol: "square.and.arrow.up", isOn: $exportOnly)
+                        .accessibilityIdentifier("sign.exportOnly")
+                }
                 packageSection
                 if !exportOnly {
                     appGroupsSection
                     tweaksSection
                     ExtensionSigningView(app: app, certificate: cert, requested: requestedBundle,
-                                         mode: $extensionMode, selected: $extensionProfiles, notice: $notice) { reset = .extensions }
+                                         mode: $extensionMode, selected: $extensionProfiles, notice: $notice,
+                                         changed: extensionsChanged) { reset = .extensions }
                 }
                 optionsSection
             }
@@ -471,7 +408,7 @@ struct SignView: View {
 
     private var packageSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SigningSectionHeader(section: .package, symbol: "shippingbox.fill") { reset = .package }
+            SigningSectionHeader(section: .package, symbol: "shippingbox.fill", changed: !package.isEmpty) { reset = .package }
             SayoCard(padding: 14) {
                 VStack(spacing: 0) {
                     SettingsLinkRow(title: "Info.plist", symbol: "list.bullet.rectangle", value: String(package.properties.count),
@@ -485,7 +422,7 @@ struct SignView: View {
                                       isOn: $package.repairIcon)
                 }
             }
-            Text(L("Package edits apply to this draft only. They are not saved in presets or history."))
+            Text(L("Package edits apply to this draft only and are not saved in signing history."))
                 .font(SayoType.micro).foregroundColor(Theme.textSecondary)
         }
     }
@@ -495,6 +432,7 @@ struct SignView: View {
     private func reloadAppGroups() {
         appGroupIssue = nil
         newAppGroup = ""
+        originalGroups = []
         guard let c = cert else {
             appGroups = AppGroupsModel(authorized: [])
             appGroupsManaged = false
@@ -502,6 +440,7 @@ struct SignView: View {
         }
         let authorized = state.authorizedAppGroups(for: c)
         appGroups = AppGroupsModel(authorized: authorized)
+        originalGroups = appGroups.requested
         // If the profile has groups, the editor explicitly manages the final
         // list even when every detected row is later removed.
         appGroupsManaged = !authorized.isEmpty
@@ -524,7 +463,7 @@ struct SignView: View {
 
     private var appGroupsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SigningSectionHeader(section: .groups, symbol: "person.2.fill") { reset = .groups }
+            SigningSectionHeader(section: .groups, symbol: "person.2.fill", changed: groupsChanged) { reset = .groups }
             Text(L("Shared containers authorized by the selected provisioning profile."))
                 .font(SayoType.caption).foregroundColor(Theme.textSecondary)
             VStack(spacing: 10) {
@@ -662,7 +601,7 @@ struct SignView: View {
 
     private var tweaksSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SigningSectionHeader(section: .plugins, symbol: "puzzlepiece.fill", accessory: String(tweaks.count)) { reset = .plugins }
+            SigningSectionHeader(section: .plugins, symbol: "puzzlepiece.fill", accessory: String(tweaks.count), changed: !tweaks.isEmpty) { reset = .plugins }
             Text(L("Supports .dylib, .deb and .framework. Substrate, ElleKit and libhooker tweaks are wired to SayoHook automatically."))
                 .font(SayoType.caption).foregroundColor(Theme.textSecondary)
             VStack(spacing: 0) {
@@ -738,7 +677,7 @@ struct SignView: View {
 
     private var optionsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SigningSectionHeader(section: .options, symbol: "gearshape.fill") { reset = .options }
+            SigningSectionHeader(section: .options, symbol: "gearshape.fill", changed: optionsCount > 0) { reset = .options }
             VStack(spacing: 0) {
                 SayoLabeledField(title: L("Build number"), text: $packing.build, placeholder: app.build)
                 DividerSoft()
@@ -801,7 +740,19 @@ struct SignView: View {
     private var bottomBar: some View {
         VStack(spacing: 0) {
             DividerSoft()
-            if exporting != nil { ProgressView(value: progress).padding(.horizontal, Theme.Space.screen) }
+            if !exportOnly {
+                Button { checks = true } label: {
+                    Label(L("Preflight checks"), systemImage: "checklist")
+                        .font(SayoType.captionStrong)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("sign.preflight")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, Theme.Space.screen)
+            } else if exporting != nil {
+                ProgressView(value: progress).padding(.horizontal, Theme.Space.screen)
+            }
             Button {
                 Haptics.medium()
                 Task {
@@ -819,7 +770,7 @@ struct SignView: View {
             .disabled(!canSign)
             .opacity(canSign ? 1 : 0.55)
             .padding(.horizontal, Theme.Space.screen)
-            .padding(.top, 10)
+            .padding(.top, exportOnly ? 10 : 0)
             .padding(.bottom, 8)
         }
         .background(.ultraThinMaterial)
@@ -949,10 +900,8 @@ struct SignView: View {
             done = result
             state.show(LF("%@ is signed", result.name))
             Haptics.success()
-            if store.historyMode != 2 {
-                do { try store.remember(app, config: config) }
-                catch { state.show(error.localizedDescription) }
-            }
+            do { try store.remember(app, config: config) }
+            catch { state.show(error.localizedDescription) }
             if config.install && !inside { await install(result) }
         } catch let caught {
             report.finish(success: false)
@@ -967,18 +916,40 @@ struct SignView: View {
         installing = true
         defer { installing = false }
         do {
-            try await Installer.install(s, state: state)
+            let installed = try await Installer.install(s, state: state)
+            state.show(installed ? LF("%@ is installed", s.name) : L("Confirm the install prompt, keep SayoSign open until the icon finishes"))
             dismiss()
         } catch is InstallNeedsSetup {
             setup = true
         } catch let caught {
-            notice = L("The signed IPA was saved. Installation failed.") + "\n" + caught.localizedDescription
+            installFailure = InstallFailure(app: s, detail: caught.localizedDescription)
             Haptics.error()
         }
     }
 }
 
 private extension SignView {
+    var effectiveMinimum: String {
+        let value = minIOS.trimmingCharacters(in: .whitespaces)
+        return value.isEmpty ? app.minOS : value
+    }
+    var basicChanged: Bool { !name.isEmpty || !bundleID.isEmpty || !version.isEmpty || iconURL != nil }
+    var packagingChanged: Bool {
+        packing.install || packing.compression != nil || packing.smartCompression == true || packing.naming != .version || !packing.filename.isEmpty
+    }
+    var groupsChanged: Bool { appGroups.hasUnauthorized || appGroups.requested != originalGroups }
+    var extensionsChanged: Bool { extensionMode != defaults.effectiveExtensionMode || !extensionProfiles.isEmpty }
+    var optionsCount: Int {
+        let common = [!packing.build.isEmpty, !minIOS.isEmpty, removeSchemes, fileSharing]
+        let signingOnly = [removeWatch != defaults.removeWatch, inside, entitlements != nil]
+        return (exportOnly ? common : common + signingOnly).filter { $0 }.count
+    }
+    var advancedCount: Int {
+        let edits = package.properties.count + package.resources.count + (package.repairIcon ? 1 : 0)
+        let modes = [forcedBundle != nil, groupsChanged, extensionsChanged, !tweaks.isEmpty]
+        return edits + optionsCount + (exportOnly ? 1 : modes.filter { $0 }.count)
+    }
+
     var snapshot: SigningConfiguration {
         var c = packing
         c.name = name; c.bundleID = bundleID; c.version = version; c.minIOS = minIOS
@@ -1004,13 +975,8 @@ private extension SignView {
         guard !initialized else { return }
         initialized = true
         savedPlugins = savedTweaks()
-        apply(defaults, history: true)
-        if store.historyMode == 1, let last = history.first { apply(last.config, history: true) }
-        else if let record = store.presets.first(where: { $0.id.uuidString == store.defaultID }) {
-            apply(record.config, history: false)
-        } else if !store.defaultID.isEmpty {
-            apply(defaults.builtin(store.defaultID), history: false)
-        }
+        apply(defaults)
+        if store.historyMode == 1, let last = history.first { apply(last.config) }
     }
 
     func selectPlugin(_ url: URL) {
@@ -1023,13 +989,12 @@ private extension SignView {
         case .all:
             package = PackageDraft(); exportOnly = false
             certID = nil
-            apply(defaults, history: true)
+            apply(defaults)
         case .basic:
-            name = ""; bundleID = ""; version = ""; keepOwnID = true
+            name = ""; bundleID = ""; version = ""
             iconURL = nil; iconImage = nil
         case .package: package = PackageDraft()
         case .packaging:
-            exportOnly = false
             packing.naming = .version; packing.filename = ""; packing.install = false
             packing.compression = nil; packing.smartCompression = nil
         case .plugins: tweaks = []
@@ -1042,7 +1007,7 @@ private extension SignView {
         }
     }
 
-    func apply(_ c: SigningConfiguration, history: Bool) {
+    func apply(_ c: SigningConfiguration) {
         do {
             if let id = c.certificate {
                 guard let saved = state.certificates.first(where: { $0.id == id }),
@@ -1056,11 +1021,9 @@ private extension SignView {
             let image = icon.flatMap { UIImage(contentsOfFile: $0.path) }
             if icon != nil && image == nil { throw SayoError(L("Invalid icon")) }
             if let id = c.certificate { certID = id }
-            if history {
-                name = c.name; bundleID = c.bundleID; keepOwnID = c.keepOwnID
-                version = c.version; minIOS = c.minIOS; packing.build = c.build
-                iconURL = icon; iconImage = image; packing.filename = c.filename
-            }
+            name = c.name; bundleID = c.bundleID; keepOwnID = c.keepOwnID
+            version = c.version; minIOS = c.minIOS; packing.build = c.build
+            iconURL = icon; iconImage = image; packing.filename = c.filename
             packing.naming = c.naming; packing.compression = c.compression; packing.install = c.install
             packing.smartCompression = c.smartCompression
             extensionMode = c.effectiveExtensionMode; extensionProfiles = c.extensionProfiles ?? [:]
@@ -1085,13 +1048,20 @@ private extension SignView {
         store.historyMode == 2 ? [] : store.history.filter { $0.originalID == app.bundleID }
     }
 
-    var configurationPanel: some View {
-        SettingsPanel(title: L("Signing settings"), symbol: "slider.horizontal.3") {
-            SettingsLinkRow(title: L("Signing presets"), subtitle: L("Apply or save the current settings")) { presets = true }
-            if let last = history.first {
-                DividerSoft()
-                SettingsLinkRow(title: L("Restore last successful settings"), subtitle: last.modified.formatted(), symbol: "clock") {
-                    apply(last.config, history: true)
+    var historyMenu: some View {
+        Menu(L("Signing history")) {
+            Picker(L("Signing history"), selection: $store.historyMode) {
+                Text(L("Restore manually")).tag(0)
+                Text(L("Restore automatically")).tag(1)
+                Text(L("Do not record")).tag(2)
+            }
+            if !history.isEmpty {
+                Divider()
+                ForEach(history) { record in
+                    Button { apply(record.config) } label: {
+                        Text(record.config.bundleID.isEmpty ? app.bundleID : record.config.bundleID)
+                        Text(record.modified.formatted())
+                    }
                 }
             }
         }
@@ -1108,22 +1078,25 @@ private extension SignView {
 
     var packagingPanel: some View {
         VStack(spacing: 8) {
-            SigningSectionHeader(section: .packaging, symbol: "shippingbox.fill") { reset = .packaging }
-            SayoCard(padding: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ToggleRow(title: L("Export without signing"), symbol: "square.and.arrow.up", isOn: $exportOnly)
-                        .accessibilityIdentifier("sign.exportOnly")
+            if packagingChanged {
+                SigningSectionHeader(section: .packaging, symbol: "shippingbox.fill", changed: true) { reset = .packaging }
+            }
+            SettingsPanel {
+                VStack(alignment: .leading, spacing: 0) {
                     if exportOnly {
                         Text(L("Exports a copy with metadata, icon and resource edits only. It is not re-signed or installed. Changes can invalidate the original signature."))
                             .font(SayoType.caption).foregroundColor(Theme.warning)
                             .fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
                     } else {
+                        certificateSection
                         DividerSoft()
                         ToggleRow(title: L("Install after signing"), subtitle: inside ? L("Inside SayoSign") : nil,
                                   symbol: "arrow.down.app.fill",
                                   isOn: Binding(get: { packing.install && !inside }, set: { packing.install = $0 }))
                             .disabled(inside)
                     }
+                    DividerSoft()
+                    SigningCompressionPicker(configuration: $packing, global: state.settings.compressionLevel)
                     DividerSoft()
                     HStack {
                         Text(L("Filename")).font(SayoType.bodyStrong)
@@ -1137,9 +1110,7 @@ private extension SignView {
                     }
                     Text(preview ?? L("Invalid IPA filename")).font(.caption)
                         .foregroundColor(preview == nil ? Theme.danger : Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
-                    DividerSoft()
-                    SigningCompressionPicker(configuration: $packing, global: state.settings.compressionLevel)
+                        .fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
                 }
             }
         }

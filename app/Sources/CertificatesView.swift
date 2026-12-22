@@ -12,12 +12,11 @@ struct CertificatesView: View {
             ZStack {
                 SayoBackground()
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 18) {
+                    LazyVStack(spacing: 16) {
                         header
-                        title
-                        actions
                         if state.certificates.isEmpty {
                             emptyState
+                            actions
                         } else {
                             ForEach(state.certificates) { c in
                                 CertificateCard(cert: c)
@@ -43,38 +42,43 @@ struct CertificatesView: View {
     }
 
     private var header: some View {
-        BrandHeader(compact: true, trailing: AnyView(
-            Button {
-                Haptics.light()
-                Task {
-                    checking = true
-                    await state.refreshAllOCSP()
-                    checking = false
-                    state.show(L("Certificate status updated"))
-                    Haptics.success()
-                }
-            } label: {
-                if checking {
-                    ProgressView().scaleEffect(0.8).frame(width: 40, height: 40)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(Theme.textPrimary)
-                        .frame(width: 40, height: 40)
-                        .background(Circle().fill(Theme.surface).overlay(Circle().stroke(Theme.border, lineWidth: 0.7)))
-                }
+        HStack(spacing: 4) {
+            PageTitle(title: L("Certificates"))
+            if !state.certificates.isEmpty {
+                refreshButton
+                Menu {
+                    Button { adding = true } label: { Label(L("Import .p12"), systemImage: "doc.badge.plus") }
+                        .accessibilityIdentifier("certificates.import")
+                    Button { appleID = true } label: { Label(L("Apple ID"), systemImage: "applelogo") }
+                        .accessibilityIdentifier("certificates.appleid")
+                } label: { AddPageIcon() }
+                .accessibilityLabel(L("Add certificate"))
+                .accessibilityIdentifier("certificates.add")
             }
-            .disabled(checking)
-            .accessibilityLabel(L("Refresh status"))
-        ))
+        }
     }
 
-    private var title: some View {
-        PageTitle(eyebrow: L("Security"),
-                  title: L("Certificates"),
-                  subtitle: L("Your signing identities, at a glance."),
-                  count: state.certificates.count)
-            .padding(.top, 2)
+    private var refreshButton: some View {
+        Button {
+            Haptics.light()
+            checking = true
+            Task {
+                await state.refreshAllOCSP()
+                checking = false
+                state.show(L("Certificate status updated"))
+                Haptics.success()
+            }
+        } label: {
+            if checking {
+                ProgressView().scaleEffect(0.8).frame(width: 44, height: 44)
+            } else {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+        }
+        .disabled(checking)
+        .accessibilityLabel(L("Refresh status"))
     }
 
     private var actions: some View {
@@ -154,10 +158,6 @@ struct CertificatesView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button { adding = true } label: {
-                Text(L("Import .p12"))
-            }
-            .buttonStyle(SmallButtonStyle())
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 32)
@@ -207,11 +207,6 @@ struct CertificateCard: View {
                                     .font(.system(.headline, design: .rounded).weight(.semibold))
                                     .foregroundColor(Theme.textPrimary)
                                     .lineLimit(1)
-                                if cert.fromAppleID {
-                                    Image(systemName: "applelogo")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundColor(Theme.textSecondary)
-                                }
                             }
                             Text(cert.details.subject)
                                 .font(SayoType.micro)
@@ -263,22 +258,15 @@ struct CertificateCard: View {
                                 .font(SayoType.micro)
                                 .foregroundColor(cert.daysLeft < 14 ? Theme.warning : Theme.textSecondary)
                             Spacer()
-                            Text(LF("Expires %@", dateFormatter.string(from: cert.expires)))
+                            Text(cert.profile.isWildcard ? L("Wildcard") : L("Explicit ID"))
                                 .font(SayoType.micro)
                                 .foregroundColor(Theme.textTertiary)
                         }
                     }
 
-                    HStack(spacing: 5) {
-                        Pill(text: cert.profile.isWildcard ? L("Wildcard") : L("Explicit ID"), color: Theme.textSecondary)
-                        Pill(text: cert.profile.teamName.isEmpty ? cert.details.organization : cert.profile.teamName, color: Theme.lilac)
-                        Spacer()
-                        if let r = cert.revokedAt {
-                            Text(LF("Revoked on %@", dateFormatter.string(from: r)))
-                                .font(SayoType.micro)
-                                .foregroundColor(Theme.danger)
-                                .lineLimit(1)
-                        }
+                    if let r = cert.revokedAt {
+                        Text(LF("Revoked on %@", dateFormatter.string(from: r)))
+                            .font(SayoType.micro).foregroundColor(Theme.danger)
                     }
                 }
                 .padding(15)

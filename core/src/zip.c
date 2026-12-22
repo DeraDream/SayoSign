@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <zlib.h>
@@ -62,14 +63,18 @@ int sayo_unzip(const char *zip_path, const char *dest_dir, sayo_progress_fn prog
         }
     }
     free(t);
-    if (cd_off + cd_size > (uint64_t)fsize) { fclose(f); sayo_set_error("corrupt zip directory"); return -1; }
+    if (cd_off > (uint64_t)fsize || cd_size > (uint64_t)fsize - cd_off || cd_size >= SIZE_MAX) {
+        fclose(f); sayo_set_error("corrupt zip directory"); return -1;
+    }
     uint8_t *cd = malloc(cd_size + 1);
+    if (!cd) { fclose(f); sayo_set_error("out of memory"); return -1; }
     fseeko(f, (off_t)cd_off, SEEK_SET);
     if (fread(cd, 1, cd_size, f) != cd_size) { free(cd); fclose(f); sayo_set_error("read error"); return -1; }
     mkdirs(dest_dir);
     uint8_t *in = malloc(CHUNK), *out = malloc(CHUNK);
     size_t pos = 0;
     int rc = 0;
+    if (!in || !out) { rc = -1; sayo_set_error("out of memory"); }
     for (uint64_t e = 0; e < entries && rc == 0; e++) {
         if (pos + 46 > cd_size || r32(cd + pos) != 0x02014b50) { rc = -1; sayo_set_error("corrupt zip entry"); break; }
         uint8_t *h = cd + pos;
@@ -86,6 +91,7 @@ int sayo_unzip(const char *zip_path, const char *dest_dir, sayo_progress_fn prog
         uint8_t *x = h + 46 + nlen, *xe = x + xlen;
         while (x + 4 <= xe) {
             uint16_t id = r16(x), sz = r16(x + 2);
+            if (sz > xe - x - 4) { rc = -1; sayo_set_error("bad zip extra field"); break; }
             if (id == 1) {
                 uint8_t *q = x + 4;
                 if (usize == 0xffffffff && q + 8 <= x + 4 + sz) { usize = r64(q); q += 8; }
@@ -94,6 +100,7 @@ int sayo_unzip(const char *zip_path, const char *dest_dir, sayo_progress_fn prog
             }
             x += 4 + sz;
         }
+        if (rc) break;
         pos += 46 + nlen + xlen + clen;
         if (progress && (e % 32 == 0)) progress(ctx, (double)e / (double)entries, "unzip");
         if (!strncmp(name, "__MACOSX/", 9)) continue;
@@ -116,11 +123,15 @@ int sayo_unzip(const char *zip_path, const char *dest_dir, sayo_progress_fn prog
             o = fopen(full, "wb");
             if (!o) { rc = -1; sayo_set_error("cannot create %s", full); break; }
         }
-        uint64_t left = csize;
+        uint64_t left = csize, written = 0;
+        uint32_t crc = 0;
         if (method == 0) {
             while (left) {
                 size_t n = left < CHUNK ? (size_t)left : CHUNK;
                 if (fread(in, 1, n, f) != n) { rc = -1; sayo_set_error("truncated zip"); break; }
+                written += n;
+                if (written > usize || (link && written >= 4096)) { rc = -1; sayo_set_error("invalid size for %s", name); break; }
+                crc = (uint32_t)crc32(crc, in, (uInt)n);
                 if (link) sayo_buf_append(&linkbuf, in, n);
                 else if (fwrite(in, 1, n, o) != n) { rc = -1; sayo_set_error("write failed (disk full?)"); break; }
                 left -= n;
@@ -144,6 +155,9 @@ int sayo_unzip(const char *zip_path, const char *dest_dir, sayo_progress_fn prog
                 zr = inflate(&zs, Z_NO_FLUSH);
                 if (zr != Z_OK && zr != Z_STREAM_END && zr != Z_BUF_ERROR) { rc = -1; sayo_set_error("inflate error in %s", name); break; }
                 size_t got = CHUNK - zs.avail_out;
+                written += got;
+                if (written > usize || (link && written >= 4096)) { rc = -1; sayo_set_error("invalid size for %s", name); break; }
+                crc = (uint32_t)crc32(crc, out, (uInt)got);
                 if (link) sayo_buf_append(&linkbuf, out, got);
                 else if (got && fwrite(out, 1, got, o) != got) { rc = -1; sayo_set_error("write failed (disk full?)"); break; }
             }
@@ -152,8 +166,10 @@ int sayo_unzip(const char *zip_path, const char *dest_dir, sayo_progress_fn prog
             rc = -1;
             sayo_set_error("unsupported zip method %d", method);
         }
-        (void)usize;
-        if (o) fclose(o);
+        if (o && fclose(o)) { rc = -1; sayo_set_error("write failed (disk full?)"); }
+        if (!rc && (written != usize || crc != r32(h + 16))) {
+            rc = -1; sayo_set_error("corrupt IPA entry: %s", name);
+        }
         if (link && rc == 0) {
             sayo_buf_byte(&linkbuf, 0);
             unlink(full);
@@ -178,6 +194,16 @@ static void w64(sayo_buf *b, uint64_t v) { w32(b, (uint32_t)v); w32(b, (uint32_t
 static void fw16(uint8_t *p, uint16_t v) { p[0] = v; p[1] = v >> 8; }
 static void fw32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
 
+// Fast mode (including media-heavy Smart jobs) stores large, already
+// compressed assets unchanged. Balanced and Smallest still deflate all files.
+static bool compressed_media(const char *name) {
+    static const char *const types[] = {"jpg", "jpeg", "heic", "png", "webp", "gif", "avif", "mp3", "m4a", "aac", "ogg",
+                                        "mp4", "mov", "m4v", "webm", "zip", "gz", "xz", "7z", "woff2", NULL};
+    const char *ext = strrchr(name, '.');
+    if (ext) for (size_t i = 0; types[i]; ++i) if (!strcasecmp(ext + 1, types[i])) return true;
+    return false;
+}
+
 int sayo_zip_dir(const char *src_dir, const char *zip_path, int level, sayo_progress_fn progress, void *ctx) {
     strlist files = { 0 };
     if (list_tree(src_dir, "", &files, true)) return -1;
@@ -188,19 +214,22 @@ int sayo_zip_dir(const char *src_dir, const char *zip_path, int level, sayo_prog
     sayo_buf_init(&cd);
     uint8_t *in = malloc(CHUNK), *out = malloc(CHUNK);
     int rc = 0;
+    if (!in || !out) { rc = -1; sayo_set_error("out of memory"); }
     uint64_t count = 0;
     for (size_t i = 0; i < files.count && rc == 0; i++) {
         const char *name = files.items[i];
         char full[4096];
-        path_join(full, sizeof full, src_dir, name);
         struct stat st;
-        if (lstat(full, &st)) continue;
+        if (path_join(full, sizeof full, src_dir, name) || lstat(full, &st)) {
+            rc = -1; sayo_set_error("cannot inspect %s", name); break;
+        }
         bool dir = S_ISDIR(st.st_mode);
         bool link = S_ISLNK(st.st_mode);
         if (progress && (i % 32 == 0)) progress(ctx, (double)i / (double)files.count, "zip");
         uint64_t loff = (uint64_t)ftello(o);
         size_t nlen = strlen(name);
-        int method = (dir || link || level == 0) ? 0 : 8;
+        bool store = level == 1 && st.st_size >= 65536 && compressed_media(name);
+        int method = (dir || link || level == 0 || store) ? 0 : 8;
         uint8_t lh[30] = { 0 };
         fw32(lh, 0x04034b50);
         fw16(lh + 4, 45);
@@ -230,11 +259,14 @@ int sayo_zip_dir(const char *src_dir, const char *zip_path, int level, sayo_prog
             if (!f) { rc = -1; sayo_set_error("cannot read %s", full); break; }
             z_stream zs;
             memset(&zs, 0, sizeof zs);
-            if (method == 8) deflateInit2(&zs, level < 0 ? Z_DEFAULT_COMPRESSION : level, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+            if (method == 8 && deflateInit2(&zs, level < 0 ? Z_DEFAULT_COMPRESSION : level, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
+                fclose(f); rc = -1; sayo_set_error("cannot initialize compression"); break;
+            }
             size_t n;
             int eof = 0;
             while (!eof && rc == 0) {
                 n = fread(in, 1, CHUNK, f);
+                if (ferror(f)) { rc = -1; sayo_set_error("cannot read %s", name); break; }
                 if (n < CHUNK) eof = 1;
                 crc = (uint32_t)crc32(crc, in, (uInt)n);
                 usize += n;
@@ -248,27 +280,35 @@ int sayo_zip_dir(const char *src_dir, const char *zip_path, int level, sayo_prog
                 do {
                     zs.next_out = out;
                     zs.avail_out = CHUNK;
-                    deflate(&zs, eof ? Z_FINISH : Z_NO_FLUSH);
+                    int zr = deflate(&zs, eof ? Z_FINISH : Z_NO_FLUSH);
+                    if (zr != Z_OK && zr != Z_STREAM_END) { rc = -1; sayo_set_error("compression failed: %s", name); break; }
                     size_t got = CHUNK - zs.avail_out;
                     if (got && fwrite(out, 1, got, o) != got) { rc = -1; sayo_set_error("write failed"); break; }
                     csize += got;
-                } while (zs.avail_out == 0);
+                    if (zr == Z_STREAM_END) break;
+                } while (eof || zs.avail_out == 0);
             }
             if (method == 8) deflateEnd(&zs);
             fclose(f);
+            if (rc) break;
+            if (usize != (uint64_t)st.st_size) { rc = -1; sayo_set_error("file changed: %s", name); break; }
         }
         off_t endpos = ftello(o);
+        if (endpos < 0 || ferror(o) || sayo_buf_reserve(&cd, 74 + nlen)) {
+            rc = -1; sayo_set_error("cannot finish zip entry: %s", name); break;
+        }
         uint8_t fix[12];
         fw32(fix, crc);
         fw32(fix + 4, 0xffffffff);
         fw32(fix + 8, 0xffffffff);
-        fseeko(o, (off_t)loff + 14, SEEK_SET);
-        fwrite(fix, 1, 12, o);
+        if (fseeko(o, (off_t)loff + 14, SEEK_SET) || fwrite(fix, 1, 12, o) != 12) {
+            rc = -1; sayo_set_error("cannot write zip header"); break;
+        }
         uint8_t sizes[16];
         for (int k = 0; k < 8; k++) { sizes[k] = (uint8_t)(usize >> (8 * k)); sizes[8 + k] = (uint8_t)(csize >> (8 * k)); }
-        fseeko(o, (off_t)(loff + 30 + nlen + 4), SEEK_SET);
-        fwrite(sizes, 1, 16, o);
-        fseeko(o, endpos, SEEK_SET);
+        if (fseeko(o, (off_t)(loff + 30 + nlen + 4), SEEK_SET) || fwrite(sizes, 1, 16, o) != 16 || fseeko(o, endpos, SEEK_SET)) {
+            rc = -1; sayo_set_error("cannot finish zip header"); break;
+        }
 
         uint32_t mode = (uint32_t)st.st_mode;
         if (!dir && !link) mode = (mode & 0111) ? 0100755 : 0100644;
@@ -330,7 +370,8 @@ int sayo_zip_dir(const char *src_dir, const char *zip_path, int level, sayo_prog
     sayo_buf_free(&cd);
     free(in);
     free(out);
-    if (fclose(o)) rc = -1;
+    int write_failed = ferror(o);
+    if (fclose(o) || write_failed) { rc = -1; sayo_set_error("cannot finish IPA (disk full?)"); }
     sl_free(&files);
     if (progress && rc == 0) progress(ctx, 1.0, "zip");
     return rc;

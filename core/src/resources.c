@@ -25,6 +25,15 @@ static pl_node *data_node(const uint8_t *p, size_t n) {
     return d;
 }
 
+// list_tree emits each relative path once. Append directly to pre-sized
+// dictionaries instead of searching all prior keys for every resource.
+static int add_resource(pl_node *dict, const char *path, pl_node *value) {
+    value->key = strdup(path);
+    if (!value->key) { pl_free(value); sayo_set_error("out of memory"); return -1; }
+    dict->items[dict->count++] = value;
+    return 0;
+}
+
 static bool has_lproj(const char *rel) {
     const char *p = rel;
     while ((p = strstr(p, ".lproj/"))) return true;
@@ -49,6 +58,13 @@ int code_resources(const char *bundle_dir, const char *main_exec_name,
     if (list_tree(bundle_dir, "", &all, false)) return -1;
     sl_sort(&all);
     pl_node *files = pl_new(PL_DICT), *files2 = pl_new(PL_DICT);
+    const size_t capacity = 256 * 1024;
+    uint8_t *scratch = malloc(capacity);
+    if (!scratch || !files || !files2 ||
+        !(files->items = calloc(all.count + 1, sizeof *files->items)) ||
+        !(files2->items = calloc(all.count + 1, sizeof *files2->items))) {
+        sayo_set_error("out of memory"); goto fail;
+    }
     for (size_t i = 0; i < all.count; i++) {
         const char *rel = all.items[i];
         if (!strncmp(rel, "_CodeSignature/", 15)) continue;
@@ -56,41 +72,39 @@ int code_resources(const char *bundle_dir, const char *main_exec_name,
         if (base_name_is(rel, ".DS_Store")) continue;
         if (has_lproj(rel) && base_name_is(rel, "locversion.plist")) continue;
         char full[4096];
-        path_join(full, sizeof full, bundle_dir, rel);
         struct stat st;
-        if (lstat(full, &st)) continue;
+        if (path_join(full, sizeof full, bundle_dir, rel) || lstat(full, &st)) {
+            sayo_set_error("cannot inspect resource %s", rel); goto fail;
+        }
         bool optional = has_lproj(rel) && !is_base_lproj(rel);
         if (S_ISLNK(st.st_mode)) {
             char target[4096];
             ssize_t n = readlink(full, target, sizeof target - 1);
-            if (n < 0) continue;
+            if (n < 0) { sayo_set_error("cannot read link %s", rel); goto fail; }
             target[n] = 0;
             pl_node *e = pl_new(PL_DICT);
             pl_set(e, "symlink", pl_new_str(target));
-            pl_set(files2, rel, e);
+            if (add_resource(files2, rel, e)) goto fail;
             continue;
         }
-        sayo_buf b;
-        if (sayo_read_file(full, &b)) { pl_free(files); pl_free(files2); sl_free(&all); return -1; }
         uint8_t h1[20], h2[32];
-        sayo_sha1(b.data, b.len, h1);
-        sayo_sha256(b.data, b.len, h2);
-        sayo_buf_free(&b);
+        if (resource_hashes(full, scratch, capacity, h1, h2)) goto fail;
         if (optional) {
             pl_node *e = pl_new(PL_DICT);
             pl_set(e, "hash", data_node(h1, 20));
             pl_set(e, "optional", ptrue());
-            pl_set(files, rel, e);
+            if (add_resource(files, rel, e)) goto fail;
         } else {
-            pl_set(files, rel, data_node(h1, 20));
+            if (add_resource(files, rel, data_node(h1, 20))) goto fail;
         }
         if (!strcmp(rel, "Info.plist") || !strcmp(rel, "PkgInfo")) continue;
         pl_node *e2 = pl_new(PL_DICT);
         pl_set(e2, "hash", data_node(h1, 20));
         pl_set(e2, "hash2", data_node(h2, 32));
         if (optional) pl_set(e2, "optional", ptrue());
-        pl_set(files2, rel, e2);
+        if (add_resource(files2, rel, e2)) goto fail;
     }
+    free(scratch);
     sl_free(&all);
 
     pl_node *rules = pl_new(PL_DICT);
@@ -120,4 +134,10 @@ int code_resources(const char *bundle_dir, const char *main_exec_name,
     pl_to_xml(root, xml);
     pl_free(root);
     return 0;
+fail:
+    free(scratch);
+    pl_free(files);
+    pl_free(files2);
+    sl_free(&all);
+    return -1;
 }

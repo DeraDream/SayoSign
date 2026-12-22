@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define MH_MAGIC 0xfeedface
 #define MH_MAGIC_64 0xfeedfacf
@@ -20,13 +22,13 @@
 #define LC_ENCRYPTION_INFO 0x21
 #define LC_ENCRYPTION_INFO_64 0x2c
 #define CS_PAGE 4096
+#define SIGN_CHUNK (64 * CS_PAGE)
 
 static uint32_t le32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static uint64_t le64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
 static void wle32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
 static void wle64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
 static uint32_t rbe32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
-static void wbe32(uint8_t *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 
 bool macho_is(const uint8_t *p, size_t n) {
     if (n < 4) return false;
@@ -37,6 +39,9 @@ bool macho_is(const uint8_t *p, size_t n) {
 typedef struct {
     sayo_buf data;
     uint32_t cputype, cpusubtype, align;
+    // Large single-architecture work copies keep only the first chunk in data.
+    FILE *stream;
+    size_t file_len;
 } slice;
 
 typedef struct {
@@ -55,51 +60,73 @@ static void mfile_free(mfile *f) {
 static int mfile_load(const char *path, mfile *f) {
     sayo_buf b;
     memset(f, 0, sizeof *f);
-    if (sayo_read_file(path, &b)) return -1;
-    if (b.len >= 8 && rbe32(b.data) == FAT_MAGIC) {
-        uint32_t n = rbe32(b.data + 4);
-        if (n == 0 || n > 32 || 8 + (size_t)n * 20 > b.len) { sayo_buf_free(&b); sayo_set_error("bad fat header in %s", path); return -1; }
+    // Read directly into the mutable slices rather than keeping a second
+    // full-size copy of a universal binary during unpacking.
+    FILE *in = fopen(path, "rb");
+    if (!in) { sayo_set_error("cannot open %s", path); return -1; }
+    uint8_t header[8 + 32 * 20];
+    if (fread(header, 1, 8, in) == 8 && rbe32(header) == FAT_MAGIC) {
+        uint32_t n = rbe32(header + 4);
+        if (!n || n > 32 || fread(header + 8, 20, n, in) != n || fseeko(in, 0, SEEK_END)) goto invalid;
+        off_t size = ftello(in);
+        if (size < 0) goto invalid;
         f->fat = true;
         f->s = calloc(n, sizeof *f->s);
+        if (!f->s) goto invalid;
         f->n = n;
+        uint64_t total = 8 + 20 * n;
         for (uint32_t i = 0; i < n; i++) {
-            const uint8_t *a = b.data + 8 + i * 20;
+            const uint8_t *a = header + 8 + i * 20;
             uint32_t off = rbe32(a + 8), sz = rbe32(a + 12);
-            if ((size_t)off + sz > b.len) { mfile_free(f); sayo_buf_free(&b); sayo_set_error("bad fat slice in %s", path); return -1; }
+            total += sz;
+            if (sz < 28 || total > (uint64_t)size || (uint64_t)off + sz > (uint64_t)size || rbe32(a + 16) > 30) goto invalid;
             f->s[i].cputype = rbe32(a);
             f->s[i].cpusubtype = rbe32(a + 4);
             f->s[i].align = rbe32(a + 16);
-            sayo_buf_init(&f->s[i].data);
-            sayo_buf_append(&f->s[i].data, b.data + off, sz);
+            sayo_buf *d = &f->s[i].data;
+            if (fseeko(in, off, SEEK_SET) || sayo_buf_reserve(d, sz) || fread(d->data, 1, sz, in) != sz) goto invalid;
+            d->len = sz;
         }
-        sayo_buf_free(&b);
+        fclose(in);
         return 0;
     }
+    fclose(in);
+    if (sayo_read_file(path, &b)) return -1;
     if (b.len < 28 || (le32(b.data) != MH_MAGIC && le32(b.data) != MH_MAGIC_64)) {
         sayo_buf_free(&b);
         sayo_set_error("not a Mach-O: %s", path);
         return -1;
     }
     f->s = calloc(1, sizeof *f->s);
+    if (!f->s) { sayo_buf_free(&b); sayo_set_error("out of memory"); return -1; }
     f->n = 1;
     f->s[0].data = b;
     f->s[0].cputype = le32(b.data + 4);
     f->s[0].cpusubtype = le32(b.data + 8);
     f->s[0].align = 14;
     return 0;
+invalid:
+    fclose(in);
+    mfile_free(f);
+    sayo_set_error("cannot read fat Mach-O slices in %s", path);
+    return -1;
 }
 
 static int mfile_save(const char *path, mfile *f) {
     if (!f->fat) return sayo_write_file(path, f->s[0].data.data, f->s[0].data.len);
     sayo_buf o;
     sayo_buf_init(&o);
+    if (sayo_buf_reserve(&o, 8 + f->n * 20)) return -1;
     sayo_buf_be32(&o, FAT_MAGIC);
     sayo_buf_be32(&o, (uint32_t)f->n);
     size_t off = 8 + f->n * 20;
-    size_t *offs = calloc(f->n, sizeof *offs);
+    size_t offs[32];
     for (size_t i = 0; i < f->n; i++) {
         size_t al = (size_t)1 << f->s[i].align;
         off = (off + al - 1) & ~(al - 1);
+        if (off > UINT32_MAX || f->s[i].data.len > UINT32_MAX - off) {
+            sayo_buf_free(&o); sayo_set_error("fat Mach-O too large"); return -1;
+        }
         offs[i] = off;
         off += f->s[i].data.len;
     }
@@ -110,13 +137,15 @@ static int mfile_save(const char *path, mfile *f) {
         sayo_buf_be32(&o, (uint32_t)f->s[i].data.len);
         sayo_buf_be32(&o, f->s[i].align);
     }
-    for (size_t i = 0; i < f->n; i++) {
-        sayo_buf_fill(&o, 0, offs[i] - o.len);
-        sayo_buf_append(&o, f->s[i].data.data, f->s[i].data.len);
-    }
-    free(offs);
-    int rc = sayo_write_file(path, o.data, o.len);
+    FILE *out = fopen(path, "wb");
+    int rc = !out || fwrite(o.data, 1, o.len, out) != o.len ? -1 : 0;
     sayo_buf_free(&o);
+    for (size_t i = 0; !rc && i < f->n; i++) {
+        const sayo_buf *d = &f->s[i].data;
+        if (fseeko(out, (off_t)offs[i], SEEK_SET) || fwrite(d->data, 1, d->len, out) != d->len) rc = -1;
+    }
+    if (out && fclose(out)) rc = -1;
+    if (rc) sayo_set_error("cannot write fat Mach-O %s", path);
     return rc;
 }
 
@@ -153,6 +182,7 @@ static int macho_parse(sayo_buf *d, minfo *m) {
         if (sz < 8 || c + sz > end) { sayo_set_error("bad load command size"); return -1; }
         if (cmd == LC_SEGMENT_64 || cmd == LC_SEGMENT) {
             bool s64 = cmd == LC_SEGMENT_64;
+            if (sz < (s64 ? 72u : 56u) || s64 != m->is64) { sayo_set_error("invalid segment"); return -1; }
             const char *name = (const char *)c + 8;
             uint64_t fileoff = s64 ? le64(c + 40) : le32(c + 32);
             uint64_t filesize = s64 ? le64(c + 48) : le32(c + 36);
@@ -171,8 +201,10 @@ static int macho_parse(sayo_buf *d, minfo *m) {
             if (fileoff && filesize && fileoff < m->first_section && strncmp(name, "__TEXT", 16))
                 m->first_section = fileoff;
         } else if (cmd == LC_CODE_SIGNATURE) {
+            if (sz < 16) { sayo_set_error("invalid signature command"); return -1; }
             m->codesig = c;
         } else if (cmd == LC_ENCRYPTION_INFO || cmd == LC_ENCRYPTION_INFO_64) {
+            if (sz < 20) { sayo_set_error("invalid encryption command"); return -1; }
             if (le32(c + 16)) m->encrypted = true;
         }
         c += sz;
@@ -385,6 +417,37 @@ static void blob_hdr(sayo_buf *b, uint32_t magic, uint32_t len) {
     sayo_buf_be32(b, len);
 }
 
+// Hash the patched header first, then consume untouched pages in order. Only
+// the last page of an unsigned image may need up to 15 alignment bytes.
+static int append_pages(slice *s, uint32_t limit, sayo_buf *cd) {
+    uint8_t *chunk = NULL;
+    if (s->stream && limit > SIGN_CHUNK) {
+        chunk = malloc(SIGN_CHUNK);
+        if (!chunk) { sayo_set_error("out of memory"); return -1; }
+    }
+    for (size_t offset = 0; offset < limit; offset += SIGN_CHUNK) {
+        size_t count = limit - offset < SIGN_CHUNK ? limit - offset : SIGN_CHUNK;
+        const uint8_t *block;
+        if (s->stream && offset) {
+            size_t bytes = s->file_len > offset ? s->file_len - offset : 0;
+            if (bytes > count) bytes = count;
+            if (fread(chunk, 1, bytes, s->stream) != bytes) {
+                free(chunk); sayo_set_error("cannot read executable"); return -1;
+            }
+            if (bytes < count) memset(chunk + bytes, 0, count - bytes);
+            block = chunk;
+        } else block = s->data.data + offset;
+        for (size_t i = 0; i < count; i += CS_PAGE) {
+            size_t n = count - i < CS_PAGE ? count - i : CS_PAGE;
+            // CodeDirectory storage was reserved before the loop.
+            sayo_sha256(block + i, n, cd->data + cd->len);
+            cd->len += 32;
+        }
+    }
+    free(chunk);
+    return 0;
+}
+
 static int sign_slice(slice *s, const char *ident, const char *team,
                       const uint8_t *ent_xml, size_t ent_xml_len,
                       const uint8_t *ent_der, size_t ent_der_len,
@@ -399,9 +462,14 @@ static int sign_slice(slice *s, const char *ident, const char *team,
     if (!m.linkedit) { sayo_set_error("no __LINKEDIT segment"); return -1; }
     uint64_t le_off = m.is64 ? le64(m.linkedit + 40) : le32(m.linkedit + 32);
     uint64_t le_size = m.is64 ? le64(m.linkedit + 48) : le32(m.linkedit + 36);
+    size_t file_size = s->stream ? s->file_len : d->len;
+    if (le_off > file_size || le_size > file_size - le_off || le_off + le_size > UINT32_MAX - 15) {
+        sayo_set_error("invalid __LINKEDIT range"); return -1;
+    }
     uint32_t dataoff;
     if (m.codesig) {
         dataoff = le32(m.codesig + 8);
+        if (dataoff < le_off || dataoff > file_size) { sayo_set_error("invalid signature offset"); return -1; }
     } else {
         cmdlist l;
         cl_read(d, &m, &l);
@@ -435,7 +503,7 @@ static int sign_slice(slice *s, const char *ident, const char *team,
     }
 
     uint32_t nspecial = has_dent ? 7 : has_ent ? 5 : has_res ? 3 : 2;
-    uint32_t ncode = (dataoff + CS_PAGE - 1) / CS_PAGE;
+    uint32_t ncode = (uint32_t)(((uint64_t)dataoff + CS_PAGE - 1) / CS_PAGE);
     size_t idlen = strlen(ident) + 1;
     size_t teamlen = team && *team ? strlen(team) + 1 : 0;
     uint32_t hdr = 88;
@@ -451,10 +519,12 @@ static int sign_slice(slice *s, const char *ident, const char *team,
     size_t sb_len = 12 + nblobs * 8 + cd_len + reqs.len + ents.len + dents.len + 8 + cms_reserve;
     uint32_t datasize = (uint32_t)((sb_len + 15) & ~(size_t)15);
 
-    if (sayo_buf_reserve(d, (size_t)dataoff + datasize > d->len ? (size_t)dataoff + datasize - d->len : 0)) return -1;
-    if (d->len < dataoff) sayo_buf_fill(d, 0, dataoff - d->len);
-    d->len = dataoff;
-    if (macho_parse(d, &m)) return -1;
+    if (!s->stream) {
+        if (sayo_buf_reserve(d, (size_t)dataoff + datasize > d->len ? (size_t)dataoff + datasize - d->len : 0)) goto fail;
+        if (d->len < dataoff) sayo_buf_fill(d, 0, dataoff - d->len);
+        d->len = dataoff;
+    }
+    if (dataoff < (uint64_t)m.hdr_size + m.sizeofcmds || macho_parse(d, &m)) goto fail;
     wle32(m.codesig + 8, dataoff);
     wle32(m.codesig + 12, datasize);
     uint64_t new_le_size = (uint64_t)dataoff + datasize - le_off;
@@ -471,6 +541,7 @@ static int sign_slice(slice *s, const char *ident, const char *team,
 
     sayo_buf cd;
     sayo_buf_init(&cd);
+    if (sayo_buf_reserve(&cd, cd_len)) goto fail;
     blob_hdr(&cd, 0xfade0c02, cd_len);
     sayo_buf_be32(&cd, 0x20400);
     sayo_buf_be32(&cd, 0);
@@ -504,13 +575,7 @@ static int sign_slice(slice *s, const char *ident, const char *team,
     if (has_ent) sayo_sha256(ents.data, ents.len, special[4]);
     if (has_dent) sayo_sha256(dents.data, dents.len, special[6]);
     for (int i = (int)nspecial; i >= 1; i--) sayo_buf_append(&cd, special[i - 1], 32);
-    for (uint32_t i = 0; i < ncode; i++) {
-        size_t off = (size_t)i * CS_PAGE;
-        size_t n = dataoff - off < CS_PAGE ? dataoff - off : CS_PAGE;
-        uint8_t h[32];
-        sayo_sha256(d->data + off, n, h);
-        sayo_buf_append(&cd, h, 32);
-    }
+    if (cd.len != hash_off || append_pages(s, dataoff, &cd)) { sayo_buf_free(&cd); goto fail; }
 
     uint8_t cdh[32];
     sayo_sha256(cd.data, cd.len, cdh);
@@ -529,6 +594,7 @@ static int sign_slice(slice *s, const char *ident, const char *team,
 
     sayo_buf sb;
     sayo_buf_init(&sb);
+    if (sayo_buf_reserve(&sb, datasize)) { sayo_buf_free(&cms); sayo_buf_free(&cd); goto fail; }
     uint32_t real_len = (uint32_t)(12 + nblobs * 8 + cd.len + reqs.len + ents.len + dents.len + 8 + cms.len);
     blob_hdr(&sb, 0xfade0cc0, real_len);
     sayo_buf_be32(&sb, (uint32_t)nblobs);
@@ -546,14 +612,28 @@ static int sign_slice(slice *s, const char *ident, const char *team,
     sayo_buf_append(&sb, cms.data, cms.len);
     sayo_buf_fill(&sb, 0, datasize - sb.len);
 
-    sayo_buf_append(d, sb.data, sb.len);
+    int rc = 0;
+    if (s->stream) {
+        // No writes until the signature is complete. Preserve the executable
+        // body on disk and replace only load commands and the signature tail.
+        size_t header = m.hdr_size + m.sizeofcmds;
+        FILE *out = s->stream;
+        if (fseeko(out, dataoff, SEEK_SET) || fwrite(sb.data, 1, sb.len, out) != sb.len ||
+            fseeko(out, 0, SEEK_SET) || fwrite(d->data, 1, header, out) != header || fflush(out) ||
+            ftruncate(fileno(out), (off_t)dataoff + datasize)) {
+            sayo_set_error("cannot update executable (disk full?)"); rc = -1;
+        }
+    } else rc = sayo_buf_append(d, sb.data, sb.len);
     sayo_buf_free(&sb);
     sayo_buf_free(&cms);
     sayo_buf_free(&cd);
     sayo_buf_free(&reqs);
     sayo_buf_free(&ents);
     sayo_buf_free(&dents);
-    return 0;
+    return rc;
+fail:
+    sayo_buf_free(&reqs); sayo_buf_free(&ents); sayo_buf_free(&dents);
+    return -1;
 }
 
 int macho_sign(const char *path, const char *ident, const char *team_id,
@@ -563,6 +643,24 @@ int macho_sign(const char *path, const char *ident, const char *team_id,
                const uint8_t res_hash[32], bool has_res,
                bool main_exec, bool gta,
                const sayo_identity *id, uint8_t cdhash_out[20]) {
+    struct stat st;
+    if (!stat(path, &st) && st.st_size >= 8 * 1024 * 1024) {
+        FILE *file = fopen(path, "r+b");
+        if (!file) { sayo_set_error("cannot open executable %s", path); return -1; }
+        slice s = { .stream = file, .file_len = (size_t)st.st_size };
+        if (sayo_buf_reserve(&s.data, SIGN_CHUNK) || fread(s.data.data, 1, SIGN_CHUNK, file) != SIGN_CHUNK) {
+            sayo_buf_free(&s.data); fclose(file); sayo_set_error("cannot read executable %s", path); return -1;
+        }
+        s.data.len = SIGN_CHUNK;
+        uint32_t magic = le32(s.data.data);
+        bool stream = (magic == MH_MAGIC || magic == MH_MAGIC_64) && le32(s.data.data + 20) <= SIGN_CHUNK - 48;
+        int rc = 0;
+        if (stream) rc = sign_slice(&s, ident, team_id, ent_xml, ent_xml_len, ent_der, ent_der_len,
+                                    info_hash, has_info, res_hash, has_res, main_exec, gta, id, cdhash_out);
+        sayo_buf_free(&s.data);
+        if (fclose(file)) { sayo_set_error("cannot close executable %s", path); return -1; }
+        if (stream) return rc;
+    }
     mfile f;
     if (mfile_load(path, &f)) return -1;
     uint8_t first[20] = { 0 };

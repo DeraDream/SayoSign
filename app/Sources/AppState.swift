@@ -73,7 +73,7 @@ final class AppState: ObservableObject {
     @Published var pendingSign: LibraryApp?
     @Published var tab = 0
 
-    var installing = Set<UUID>()
+    @Published var installing = Set<UUID>()
     private(set) var processing = Set<UUID>()
     private var loading = false
 
@@ -135,7 +135,8 @@ final class AppState: ObservableObject {
                 try SayoCore.zip(root, to: out, level: level)
                 let size = (try? FileManager.default.attributesOfItem(atPath: out.path)[.size] as? NSNumber)?.int64Value ?? 0
                 return SignedApp(id: UUID(), libraryID: app.id, name: name, bundleID: bid, version: ver,
-                                 certificateName: L("Original signature"), signedAt: Date(), ipaFile: fileName, size: size, tweaks: [])
+                                 certificateName: L("Original signature"), signedAt: Date(), ipaFile: fileName, size: size, tweaks: [],
+                                 build: info["CFBundleVersion"] as? String ?? app.build, minimumOS: info["MinimumOSVersion"] as? String)
             }.value
             signed.insert(result, at: 0)
             save()
@@ -154,7 +155,8 @@ final class AppState: ObservableObject {
             content.title = LF("%@ expires tomorrow", app.name)
             content.body = L("Re-sign it in SayoSign with your Apple ID to keep it working.")
             content.sound = .default
-            let fire = app.signedAt.addingTimeInterval(6 * 24 * 3600).timeIntervalSinceNow
+            let expiry = app.validUntil ?? app.signedAt.addingTimeInterval(7 * 24 * 3600)
+            let fire = expiry.addingTimeInterval(-86400).timeIntervalSinceNow
             guard fire > 60 else { return }
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: fire, repeats: false)
             center.add(UNNotificationRequest(identifier: "expiry." + app.id.uuidString, content: content, trigger: trigger))
@@ -705,7 +707,17 @@ final class AppState: ObservableObject {
         opts.extensions.appleID = viaAppleID
         let container = options.container
         let libID = app.id
+        let installHere = configuration.install && !container
+        let device = settings.udid.trimmingCharacters(in: .whitespacesAndNewlines)
+        let minimum = opts.minIOS.isEmpty ? app.minOS : opts.minIOS
+        guard !app.encrypted else { throw SayoError(L("This IPA is encrypted and will not run. Use a decrypted IPA.")) }
+        guard c.ocsp != .revoked else { throw SayoError(L("Certificate revoked")) }
+        guard InstallCompatibility.validIdentifier(opts.bundleID.isEmpty ? app.bundleID : opts.bundleID) else {
+            throw SayoError(L("Invalid Bundle ID"))
+        }
+        if installHere && !InstallCompatibility.supports(minimum) { throw SayoError(LF("Requires iOS %@ or later.", minimum)) }
         let ident = try self.identity(for: c)
+        guard ident.details.notBefore <= Date(), ident.details.notAfter > Date() else { throw SayoError(L("Invalid certificate")) }
         var profile: Data
         if c.fromAppleID {
             if opts.extensions.mode == .preserve, try !ExtensionSigning.scan(src).isEmpty {
@@ -725,6 +737,24 @@ final class AppState: ObservableObject {
         } else {
             guard let files = certificateFiles(c) else { throw SayoError(L("Certificate files are missing")) }
             profile = files.profile
+        }
+        guard let verified = ExtensionSigning.Profile(profile) else { throw SayoError(L("Invalid provisioning profile")) }
+        let pd = verified.details
+        let host = ExtensionSigning.hostID(original: app.bundleID, requested: opts.bundleID, profile: pd)
+        guard InstallCompatibility.validIdentifier(host) else { throw SayoError(L("Invalid Bundle ID")) }
+        let signingID = pd.isWildcard || viaAppleID ? host : pd.bundleID
+        let team = ident.details.team.isEmpty ? pd.teamID : ident.details.team
+        if let issue = verified.issue(for: signingID, team: team, certificate: ident.certificate, device: installHere ? device : "") {
+            throw SayoError(issue)
+        }
+        if installHere && !pd.allDevices && pd.devices.isEmpty { throw SayoError(L("This profile does not allow direct installation.")) }
+        if installHere && verified.requiresPairing && (settings.installMethod == 1 || (settings.installMethod == 0 && !DeviceLink.isPaired)) {
+            throw SayoError(L("This profile requires pairing. Check Installation settings."))
+        }
+        let validUntil = min(ident.details.notAfter, pd.expiration)
+        if installHere, let own = Bundle.main.bundleIdentifier,
+           InstallCompatibility.wouldReplaceHost(source: app.bundleID, target: host, installed: own) {
+            throw SayoError(LF("This app got SayoSign's own bundle ID (%@), so installing it would replace SayoSign and iOS refuses. Sign SayoSign with another certificate, or use an Apple ID or a wildcard certificate for this app.", own))
         }
         progress(0.04, "copy")
         let finalOpts = opts
@@ -769,13 +799,16 @@ final class AppState: ObservableObject {
                 }
                 await progress(0.93, "zip")
                 let info = NSDictionary(contentsOf: appCopy.appendingPathComponent("Info.plist")) as? [String: Any] ?? [:]
-                let finalID = info["CFBundleIdentifier"] as? String ?? ""
-                let finalVersion = info["CFBundleShortVersionString"] as? String ?? ""
+                guard let finalID = info["CFBundleIdentifier"] as? String, finalID == host,
+                      let build = info["CFBundleVersion"] as? String, !build.isEmpty else {
+                    throw SayoError(L("This file is not a valid IPA"))
+                }
+                let finalVersion = info["CFBundleShortVersionString"] as? String ?? build
                 let finalName = (info["CFBundleDisplayName"] as? String) ?? appName
                 let resultID = UUID()
                 let fileName = try configuration.outputName(app: finalName, version: finalVersion, id: finalID)
                 let folder = Paths.signed.appendingPathComponent(resultID.uuidString)
-                for t in temp { try? fm.removeItem(at: t) }
+                for t in temp { try fm.removeItem(at: t) }
                 let analysis = PackingAnalysis.inspect(workRoot)
                 let effectiveLevel = smart ? (analysis?.recommendedLevel ?? level) : level
                 await onPacking(effectiveLevel, analysis)
@@ -787,12 +820,17 @@ final class AppState: ObservableObject {
                     }
                 }
                 catch { try? fm.removeItem(at: folder); throw error }
+                guard let size = (try? fm.attributesOfItem(atPath: out.path)[.size] as? NSNumber)?.int64Value, size > 0 else {
+                    try? fm.removeItem(at: folder)
+                    throw SayoError(L("Zip failed"))
+                }
                 try? fm.removeItem(at: workRoot)
-                let size = (try? fm.attributesOfItem(atPath: out.path)[.size] as? NSNumber)?.int64Value ?? 0
                 return SignedApp(id: resultID, libraryID: libID, name: finalName, bundleID: finalID, version: finalVersion,
                                  certificateName: certName, signedAt: Date(), ipaFile: resultID.uuidString + "/" + fileName, size: size,
                                  tweaks: tweaks.map { $0.lastPathComponent }, viaAppleID: viaAppleID,
-                                 container: container ? true : nil)
+                                 container: container ? true : nil, build: build,
+                                 minimumOS: info["MinimumOSVersion"] as? String, validUntil: validUntil,
+                                 requiresPairing: verified.requiresPairing, allowsDirectInstall: pd.allDevices || !pd.devices.isEmpty)
             }.value
             signed.insert(result, at: 0)
             save()

@@ -37,11 +37,8 @@ struct SigningConfigurationTest {
         }
         var smart = c
         smart.smartCompression = true
-        let smartPreset = smart.preset(includeAssets: false, includeCertificate: false)
-        let roundTrip = try JSONDecoder().decode(SigningConfiguration.self, from: JSONEncoder().encode(smartPreset))
+        let roundTrip = try JSONDecoder().decode(SigningConfiguration.self, from: JSONEncoder().encode(smart))
         precondition(roundTrip.smartCompression == true && roundTrip.compression == nil)
-        precondition(smart.builtin("fast").smartCompression == nil && smart.builtin("fast").compression == 0)
-        precondition(smart.builtin("archive").smartCompression == nil && smart.builtin("archive").compression == 9)
         c.extensionMode = .preserve
         c.extensionProfiles = ["dev.test.widget": "SigningAssets/widget.mobileprovision"]
         precondition(c.references.contains("SigningAssets/widget.mobileprovision"))
@@ -64,25 +61,25 @@ struct SigningConfigurationTest {
         let second = try SigningAssets.store(source)
         precondition(first != second && SigningAssets.files().count == 2)
         c.plugins = [SigningAssets.key(first)]
-        let generic = c.preset(includeAssets: false, includeCertificate: false)
-        precondition(generic.certificate == nil && generic.references.isEmpty && generic.filename.isEmpty)
-        precondition(generic.bundleID.isEmpty && generic.version.isEmpty && generic.build.isEmpty)
-        precondition(generic.install && generic.compression == 6)
         let store = SigningStore(root: root, defaults: defaults)
         let app = LibraryApp(name: "A", bundleID: "dev.test", version: "1")
         try store.remember(app, config: c)
         try store.remember(LibraryApp(name: "A", bundleID: app.bundleID, version: "2"), config: c)
-        let preset = SigningRecord(name: "Sample", config: c.preset(includeAssets: true, includeCertificate: true))
-        try store.save(preset)
-        store.defaultID = preset.id.uuidString
+        // Non-app-specific records from old versions must not become history or protect unused assets.
+        var legacyConfig = SigningConfiguration()
+        legacyConfig.plugins = [SigningAssets.key(second)]
+        let legacy = SigningRecord(name: "Legacy", config: legacyConfig)
+        try JSONEncoder().encode(legacy).write(to: store.file(legacy.id))
         store.historyMode = 1
         let copy = SigningStore(root: root, defaults: defaults)
         precondition(copy.history.count == 1 && copy.history[0].version == "2" && copy.history[0].config == c)
-        precondition(copy.historyMode == 1 && copy.defaultID == preset.id.uuidString)
+        precondition(copy.historyMode == 1 && !copy.unreadable && copy.references == c.references)
         try copy.remove(copy.history[0].id)
-        precondition(copy.references == c.references)
-        try copy.remove(preset.id)
-        precondition(copy.references.isEmpty && copy.defaultID.isEmpty)
+        precondition(copy.history.isEmpty && copy.references.isEmpty)
+        precondition(Paths.fm.fileExists(atPath: copy.file(legacy.id).path))
+        copy.historyMode = 2
+        try copy.remember(app, config: c)
+        precondition(copy.history.isEmpty)
         precondition((try? SigningAssets.resolve("Tweaks/..")) == nil)
         try Paths.fm.removeItem(at: first)
         precondition((try? SigningAssets.resolve(c.plugins[0])) == nil)

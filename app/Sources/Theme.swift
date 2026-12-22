@@ -84,7 +84,7 @@ enum Theme {
         static let xl: CGFloat = 26
         static let xxl: CGFloat = 34
         static let huge: CGFloat = 48
-        static let screen: CGFloat = 20
+        static let screen: CGFloat = 16
     }
 
     enum Radius {
@@ -93,7 +93,7 @@ enum Theme {
         static let md: CGFloat = 18
         static let lg: CGFloat = 24
         static let xl: CGFloat = 30
-        static let card: CGFloat = 24
+        static let card: CGFloat = 18
         static let control: CGFloat = 16
         static let pill: CGFloat = 999
     }
@@ -198,7 +198,6 @@ struct SayoCard<Content: View>: View {
                     .fill(Theme.surface)
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                         .stroke(Theme.border, lineWidth: 0.8))
-                    .shadow(color: Theme.shadow, radius: 20, y: 10)
             )
     }
 }

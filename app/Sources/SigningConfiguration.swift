@@ -14,7 +14,7 @@ struct SigningConfiguration: Codable, Equatable {
     var entitlements: String?
     var groups: [String]?
     var removePlugins = false, removeWatch = true, removeSchemes = false
-    // Older presets and the global removal preference only supply removePlugins.
+    // Older history records and the global removal preference only supply removePlugins.
     var extensionMode: AppExtensionMode?
     var extensionProfiles: [String: String]? // original Bundle ID -> SigningAssets key
     var effectiveExtensionMode: AppExtensionMode {
@@ -22,7 +22,7 @@ struct SigningConfiguration: Codable, Equatable {
     }
     var fileSharing = false, inside = false, install = false
     var compression: Int?
-    // Absent on existing presets: nil compression still means follow global settings.
+    // With smart compression off, nil compression follows global settings.
     var smartCompression: Bool?
     var filename = ""
     var naming: Naming = .version
@@ -58,27 +58,6 @@ struct SigningConfiguration: Codable, Equatable {
         return stem + ".ipa"
     }
 
-    func builtin(_ id: String) -> Self {
-        var c = self
-        if id == "fast" { c.smartCompression = nil; c.compression = 0; c.install = true }
-        if id == "archive" { c.smartCompression = nil; c.compression = 9; c.naming = .date }
-        return c
-    }
-
-    mutating func resetBasic() {
-        name = ""; bundleID = ""; version = ""; build = ""; minIOS = ""
-        keepOwnID = true; icon = nil; filename = ""; naming = .version
-    }
-
-    func preset(includeAssets: Bool, includeCertificate: Bool) -> Self {
-        var p = self
-        p.resetBasic()
-        if naming != .custom { p.naming = naming }
-        if !includeAssets { p.plugins = []; p.entitlements = nil; p.groups = nil; p.extensionProfiles = nil }
-        if !includeCertificate { p.certificate = nil }
-        return p
-    }
-
     var references: Set<String> {
         Set(plugins + [icon, entitlements].compactMap { $0 }).union((extensionProfiles ?? [:]).values)
     }
@@ -97,19 +76,15 @@ struct SigningRecord: Codable, Identifiable {
 final class SigningStore: ObservableObject {
     static let shared = SigningStore(root: Paths.dir("SigningConfigs"))
     let root: URL
-    @Published private(set) var records: [SigningRecord] = []
-    @Published var defaultID: String { didSet { defaults.set(defaultID, forKey: "sign.default") } }
+    @Published private(set) var history: [SigningRecord] = []
     @Published var historyMode: Int { didSet { defaults.set(historyMode, forKey: "sign.history") } }
     private let defaults: UserDefaults
     private(set) var unreadable = false
-    var presets: [SigningRecord] { records.filter { $0.originalID == nil } }
-    var history: [SigningRecord] { records.filter { $0.originalID != nil } }
-    var references: Set<String> { Set(records.flatMap { $0.config.references }) }
+    var references: Set<String> { Set(history.flatMap { $0.config.references }) }
 
     init(root: URL, defaults: UserDefaults = .standard) {
         self.root = root
         self.defaults = defaults
-        defaultID = defaults.string(forKey: "sign.default") ?? ""
         historyMode = defaults.integer(forKey: "sign.history")
         do {
             for file in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
@@ -117,40 +92,31 @@ final class SigningStore: ObservableObject {
                 do {
                     let record = try JSONDecoder().decode(SigningRecord.self, from: Data(contentsOf: file))
                     guard file.lastPathComponent == record.id.uuidString + ".json" else { unreadable = true; continue }
-                    records.append(record)
+                    // Older versions also stored non-app-specific records here. Leave them untouched.
+                    guard let originalID = record.originalID, !originalID.isEmpty else { continue }
+                    history.append(record)
                 } catch { unreadable = true }
             }
-            records.sort { $0.modified > $1.modified }
+            history.sort { $0.modified > $1.modified }
         } catch { unreadable = true }
     }
 
     func file(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString + ".json") }
 
-    func save(_ item: SigningRecord) throws {
-        var record = item
-        record.name = record.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if record.originalID == nil {
-            guard !record.name.isEmpty, !presets.contains(where: {
-                $0.id != record.id && $0.name.localizedCaseInsensitiveCompare(record.name) == .orderedSame
-            }) else { throw SayoError(L("Choose a unique preset name")) }
-        }
-        record.modified = Date()
-        try JSONEncoder().encode(record).write(to: file(record.id), options: .atomic)
-        records.removeAll { $0.id == record.id }
-        records.insert(record, at: 0)
-    }
-
     func remember(_ app: LibraryApp, config: SigningConfiguration) throws {
-        guard !app.bundleID.isEmpty else { return }
+        guard historyMode != 2, !app.bundleID.isEmpty else { return }
         let previous = history.first { $0.originalID == app.bundleID && $0.config.bundleID == config.bundleID }
-        try save(SigningRecord(id: previous?.id ?? UUID(), name: app.name, originalID: app.bundleID,
-                               version: app.version, config: config))
+        let record = SigningRecord(id: previous?.id ?? UUID(), name: app.name, originalID: app.bundleID,
+                                   version: app.version, config: config)
+        try JSONEncoder().encode(record).write(to: file(record.id), options: .atomic)
+        history.removeAll { $0.id == record.id }
+        history.insert(record, at: 0)
     }
 
     func remove(_ id: UUID) throws {
+        guard history.contains(where: { $0.id == id }) else { return }
         try FileManager.default.removeItem(at: file(id))
-        records.removeAll { $0.id == id }
-        if defaultID == id.uuidString { defaultID = "" }
+        history.removeAll { $0.id == id }
     }
 }
 

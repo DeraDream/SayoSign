@@ -85,7 +85,7 @@ enum Diagnostics {
             log("server started on \(state.settings.serverPort)")
             let token = UUID().uuidString
             defer { InstallServer.shared.withdraw(token) }
-            InstallServer.shared.serve(Served(ipa: state.ipaURL(signed), bundleID: signed.bundleID, version: signed.version,
+            InstallServer.shared.serve(Served(ipa: state.ipaURL(signed), bundleID: signed.bundleID, version: signed.manifestVersion,
                                               title: signed.name, icon: nil, token: token))
             guard let caDER = try? Data(contentsOf: LocalCA.caFile), let ca = SecCertificateCreateWithData(nil, caDER as CFData) else {
                 throw SayoError("no local CA")
@@ -95,14 +95,24 @@ enum Diagnostics {
             for path in ["/ping", "/manifest.plist", "/app.ipa"] {
                 let u = URL(string: "https://localhost:\(state.settings.serverPort)\(path)?t=\(token)")!
                 do {
+                    if path == "/app.ipa" {
+                        let (file, response) = try await session.download(from: u)
+                        defer { try? FileManager.default.removeItem(at: file) }
+                        let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                        guard (response as? HTTPURLResponse)?.statusCode == 200, Int64(size) == signed.size else {
+                            throw URLError(.cannotDecodeContentData)
+                        }
+                        log("https /app.ipa: 200 \(size) bytes size matches")
+                        continue
+                    }
                     let (d, r) = try await session.data(from: u)
                     let code = (r as? HTTPURLResponse)?.statusCode ?? 0
                     var note = ""
                     if path == "/manifest.plist" { note = String(decoding: d, as: UTF8.self).contains(signed.bundleID) ? "has bundle id" : "MISSING bundle id" }
-                    if path == "/app.ipa" { note = d.count == Int(signed.size) ? "size matches" : "SIZE MISMATCH \(d.count) vs \(signed.size)" }
                     log("https \(path): \(code) \(d.count) bytes \(note)")
                 } catch {
                     log("https \(path): FAILED \(error.localizedDescription)")
+                    throw error
                 }
             }
             let trusted = await Installer.trusted(port: state.settings.serverPort)

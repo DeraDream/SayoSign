@@ -122,7 +122,7 @@ static void collect(const char *root, const char *rel, strlist *bundles, strlist
             }
             if (!strcmp(e->d_name, "_CodeSignature")) continue;
             collect(root, sub, bundles, machos);
-        } else if (S_ISREG(st.st_mode)) {
+        } else if (machos && S_ISREG(st.st_mode)) {
             if (file_is_macho(subfull)) sl_push(machos, sub);
         }
     }
@@ -205,6 +205,9 @@ static void merge_extra_entitlements(pl_node *dst, const pl_node *extra, bool in
     for (size_t i = 0; i < extra->count; i++) {
         pl_node *it = extra->items[i];
         if (!it || !it->key) continue;
+        // An additional entitlement file must not substitute a different
+        // identity for the one authorized by the embedded profile.
+        if (!strcmp(it->key, "application-identifier") || !strcmp(it->key, "com.apple.developer.team-identifier")) continue;
         if (!include_app_groups && !strcmp(it->key, APP_GROUPS_KEY)) continue;
         pl_set(dst, it->key, pl_clone(it));
     }
@@ -408,13 +411,17 @@ static pl_node *bundle_ents(sctx *c, const char *dir, const char *bundle_id, boo
 
     char appid[512];
     const char *prof_appid = pl_get_str(base, "application-identifier");
+    int length;
     if (prof_appid && *prof_appid && !strchr(prof_appid, '*')) {
-        snprintf(appid, sizeof appid, "%s", prof_appid);
+        length = snprintf(appid, sizeof appid, "%s", prof_appid);
     } else {
-        /* An App ID prefix need not be the team ID. */
-        const char *dot = c->preserve_plugins && ends_with(dir, ".appex") && prof_appid ? strchr(prof_appid, '.') : NULL;
-        if (dot) snprintf(appid, sizeof appid, "%.*s.%s", (int)(dot - prof_appid), prof_appid, bundle_id);
-        else snprintf(appid, sizeof appid, "%s.%s", c->team, bundle_id);
+        /* Older accounts can have an App ID prefix distinct from the team ID. */
+        const char *dot = prof_appid ? strchr(prof_appid, '.') : NULL;
+        if (dot) length = snprintf(appid, sizeof appid, "%.*s.%s", (int)(dot - prof_appid), prof_appid, bundle_id);
+        else length = snprintf(appid, sizeof appid, "%s.%s", c->team, bundle_id);
+    }
+    if (length < 0 || (size_t)length >= sizeof appid) {
+        pl_free(base); sayo_set_error("application identifier too long"); return NULL;
     }
     pl_set(base, "application-identifier", pl_new_str(appid));
 
@@ -448,6 +455,10 @@ static int sign_bundle(sctx *c, const char *dir, bool is_app, bool is_root) {
     const char *exe = pl_get_str(info, "CFBundleExecutable");
     const char *bid = pl_get_str(info, "CFBundleIdentifier");
     char exe_s[1024] = "", bid_s[1024] = "";
+    if ((is_app && (!exe || !*exe || !bid || !*bid)) || (exe && (strchr(exe, '/') || strlen(exe) >= sizeof exe_s))) {
+        sayo_set_error("invalid executable or bundle ID in %s", ip);
+        pl_free(info); return -1;
+    }
     if (exe) snprintf(exe_s, sizeof exe_s, "%s", exe);
     if (bid) snprintf(bid_s, sizeof bid_s, "%s", bid);
     if (c->shared_safari_id && ends_with(dir, ".appex") && !strcmp(bid_s, c->shared_safari_id)) {
@@ -537,6 +548,7 @@ static int sign_bundle(sctx *c, const char *dir, bool is_app, bool is_root) {
                     info_hash, true, res_hash, true, is_app, gta, c->id, cdh);
     sayo_buf_free(&exml);
     sayo_buf_free(&eder);
+    if (!rc && is_app && chmod(ep, 0755)) { sayo_set_error("cannot mark executable %s", ep); return -1; }
     c->done++;
     if (c->progress) c->progress(c->pctx, 0.3 + 0.6 * (double)c->done / (double)(c->total ? c->total : 1), "sign");
     return rc;
@@ -580,10 +592,11 @@ static void replace_prefix(pl_node *info, const char *old_main, const char *new_
     }
 }
 
-static void rename_nested(const char *dir, const char *old_main, const char *new_main) {
-    strlist bundles = { 0 }, machos = { 0 };
-    collect(dir, "", &bundles, &machos);
-    for (size_t i = 0; i < bundles.count; i++) {
+static int rename_nested(const char *dir, const char *old_main, const char *new_main) {
+    strlist bundles = { 0 };
+    collect(dir, "", &bundles, NULL);
+    int rc = 0;
+    for (size_t i = 0; !rc && i < bundles.count; i++) {
         char sub[4096], ip[4096];
         path_join(sub, sizeof sub, dir, bundles.items[i]);
         path_join(ip, sizeof ip, sub, "Info.plist");
@@ -591,32 +604,33 @@ static void rename_nested(const char *dir, const char *old_main, const char *new
             pl_node *info = pl_parse_file(ip);
             if (info) {
                 replace_prefix(info, old_main, new_main);
-                pl_write_file(info, ip);
+                rc = pl_write_file(info, ip);
                 pl_free(info);
             }
         }
-        rename_nested(sub, old_main, new_main);
+        if (!rc) rc = rename_nested(sub, old_main, new_main);
     }
     sl_free(&bundles);
-    sl_free(&machos);
+    return rc;
 }
 
-static void copy_provision(const char *dir, const uint8_t *prov, size_t len, bool overwrite, bool preserve_plugins) {
+static int copy_provision(const char *dir, const uint8_t *prov, size_t len, bool overwrite, bool preserve_plugins) {
     char p[4096];
     path_join(p, sizeof p, dir, "embedded.mobileprovision");
-    if (overwrite || !is_file(p)) sayo_write_file(p, prov, len);
-    strlist bundles = { 0 }, machos = { 0 };
-    collect(dir, "", &bundles, &machos);
-    for (size_t i = 0; i < bundles.count; i++) {
+    if ((overwrite || !is_file(p)) && sayo_write_file(p, prov, len)) return -1;
+    strlist bundles = { 0 };
+    collect(dir, "", &bundles, NULL);
+    int rc = 0;
+    for (size_t i = 0; !rc && i < bundles.count; i++) {
         /* Never fill a missing extension profile with the host's in preserve mode. */
         bool extension = ends_with(bundles.items[i], ".appex");
         if (extension ? preserve_plugins : !ends_with(bundles.items[i], ".app")) continue;
         char sub[4096];
         path_join(sub, sizeof sub, dir, bundles.items[i]);
-        copy_provision(sub, prov, len, false, preserve_plugins);
+        rc = copy_provision(sub, prov, len, false, preserve_plugins);
     }
     sl_free(&bundles);
-    sl_free(&machos);
+    return rc;
 }
 
 static void fix_substrate_refs(const char *bin) {
@@ -743,9 +757,11 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     pl_node *extra = NULL;
     if (o->entitlements_xml_path) {
         extra = pl_parse_file(o->entitlements_xml_path);
-        if (extra && extra->type != PL_DICT) {
+        if (!extra || extra->type != PL_DICT) {
             pl_free(extra);
-            extra = NULL;
+            pl_free(profile_ents);
+            sayo_set_error("invalid extra entitlements");
+            return -1;
         }
     }
 
@@ -784,6 +800,10 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     char old_bid[512];
     snprintf(old_bid, sizeof old_bid, "%s", old ? old : "");
     char new_bid[512];
+    if ((old && strlen(old) >= sizeof old_bid) || (o->bundle_id && strlen(o->bundle_id) >= sizeof new_bid) ||
+        (appid && strlen(appid) >= sizeof prof_bid)) {
+        sayo_set_error("bundle ID too long"); pl_free(info); pl_free(root_ents); pl_free(extra); return -1;
+    }
     if (o->bundle_id && *o->bundle_id) snprintf(new_bid, sizeof new_bid, "%s", o->bundle_id);
     else snprintf(new_bid, sizeof new_bid, "%s", old_bid);
     /* Explicit profile: use its bundle ID unless the caller asked for one (e.g. the app's own). */
@@ -791,9 +811,12 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     else if (wildcard && strlen(prof_bid) > 1) {
         size_t pl = strlen(prof_bid) - 1;
         if (strncmp(new_bid, prof_bid, pl)) {
-            char nb[512];
-            snprintf(nb, sizeof nb, "%.*s%s", (int)pl, prof_bid, new_bid);
-            snprintf(new_bid, sizeof new_bid, "%s", nb);
+            size_t len = strlen(new_bid);
+            if (pl + len >= sizeof new_bid) {
+                sayo_set_error("bundle ID too long"); pl_free(info); pl_free(root_ents); pl_free(extra); return -1;
+            }
+            memmove(new_bid + pl, new_bid, len + 1);
+            memcpy(new_bid, prof_bid, pl);
         }
     }
     pl_set(info, "CFBundleIdentifier", pl_new_str(new_bid));
@@ -822,7 +845,7 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     char pp[4096];
     path_join(pp, sizeof pp, app, "PlugIns");
     bool preserve_plugins = o->preserve_plugins && !o->remove_plugins;
-    if (o->remove_plugins || (!preserve_plugins && !wildcard && is_dir(pp))) {
+    if (o->remove_plugins || (!preserve_plugins && !wildcard)) {
         rmtree(pp);
         path_join(pp, sizeof pp, app, "Extensions");
         rmtree(pp);
@@ -833,14 +856,18 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     }
     path_join(pp, sizeof pp, app, "SC_Info");
     rmtree(pp);
-    if (strcmp(old_bid, new_bid)) rename_nested(app, old_bid, new_bid);
+    if (strcmp(old_bid, new_bid) && rename_nested(app, old_bid, new_bid)) {
+        pl_free(root_ents); pl_free(extra); return -1;
+    }
 
     if (o->inject_count || o->hook_framework_path) {
         if (progress) progress(pctx, 0.25, "inject");
         if (o->inject_count && inject(app, exe_path, o)) { pl_free(root_ents); pl_free(extra); return -1; }
     }
 
-    copy_provision(app, provision, provision_len, true, preserve_plugins);
+    if (copy_provision(app, provision, provision_len, true, preserve_plugins)) {
+        pl_free(root_ents); pl_free(extra); return -1;
+    }
     sctx c = { root_ents, extra, team, id, progress, pctx, 0, count_macho(app), preserve_plugins,
                o->shared_safari_id, new_bid, provision, provision_len };
     if (progress) progress(pctx, 0.3, "sign");

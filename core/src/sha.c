@@ -1,5 +1,35 @@
-#include "sayo.h"
+#include "internal.h"
+#include <stdio.h>
 #include <string.h>
+
+#ifdef __APPLE__
+#include <CommonCrypto/CommonDigest.h>
+
+// Use the platform's accelerated implementation for Mach-O pages as well.
+void sayo_sha1(const void *p, size_t n, uint8_t out[20]) {
+    CC_SHA1_CTX ctx;
+    CC_SHA1_Init(&ctx);
+    while (n) {
+        CC_LONG len = n > UINT32_MAX ? UINT32_MAX : (CC_LONG)n;
+        CC_SHA1_Update(&ctx, p, len);
+        p = (const uint8_t *)p + len;
+        n -= len;
+    }
+    CC_SHA1_Final(out, &ctx);
+}
+
+void sayo_sha256(const void *p, size_t n, uint8_t out[32]) {
+    CC_SHA256_CTX ctx;
+    CC_SHA256_Init(&ctx);
+    while (n) {
+        CC_LONG len = n > UINT32_MAX ? UINT32_MAX : (CC_LONG)n;
+        CC_SHA256_Update(&ctx, p, len);
+        p = (const uint8_t *)p + len;
+        n -= len;
+    }
+    CC_SHA256_Final(out, &ctx);
+}
+#else
 
 #define ROL(x, n) (((x) << (n)) | ((x) >> (32 - (n))))
 #define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
@@ -61,16 +91,16 @@ static void sha256_block(uint32_t h[8], const uint8_t *blk) {
     h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
 }
 
-static void md_run(uint32_t *h, void (*blk)(uint32_t *, const uint8_t *), const uint8_t *p, size_t n) {
+static void md_run(uint32_t *h, void (*blk)(uint32_t *, const uint8_t *), const uint8_t *p, size_t n, uint64_t total) {
     size_t full = n & ~(size_t)63;
     for (size_t i = 0; i < full; i += 64) blk(h, p + i);
     uint8_t tail[128];
     size_t rem = n - full;
     memset(tail, 0, sizeof tail);
-    memcpy(tail, p + full, rem);
+    if (rem) memcpy(tail, p + full, rem);
     tail[rem] = 0x80;
     size_t tl = rem + 1 + 8 <= 64 ? 64 : 128;
-    uint64_t bits = (uint64_t)n * 8;
+    uint64_t bits = total * 8;
     for (int i = 0; i < 8; i++) tail[tl - 1 - i] = (uint8_t)(bits >> (8 * i));
     blk(h, tail);
     if (tl == 128) blk(h, tail + 64);
@@ -78,12 +108,59 @@ static void md_run(uint32_t *h, void (*blk)(uint32_t *, const uint8_t *), const 
 
 void sayo_sha1(const void *p, size_t n, uint8_t out[20]) {
     uint32_t h[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 };
-    md_run(h, (void (*)(uint32_t *, const uint8_t *))sha1_block, p, n);
+    md_run(h, (void (*)(uint32_t *, const uint8_t *))sha1_block, p, n, n);
     for (int i = 0; i < 5; i++) put32(out + 4 * i, h[i]);
 }
 
 void sayo_sha256(const void *p, size_t n, uint8_t out[32]) {
     uint32_t h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
-    md_run(h, (void (*)(uint32_t *, const uint8_t *))sha256_block, p, n);
+    md_run(h, (void (*)(uint32_t *, const uint8_t *))sha256_block, p, n, n);
     for (int i = 0; i < 8; i++) put32(out + 4 * i, h[i]);
+}
+#endif
+
+// One sequential read for both CodeResources digests. The caller reuses the
+// same block-aligned scratch buffer across the entire bundle.
+int resource_hashes(const char *path, uint8_t *scratch, size_t capacity, uint8_t h1[20], uint8_t h2[32]) {
+    if (!capacity || capacity % 64 || capacity > UINT32_MAX) return -1;
+    FILE *f = fopen(path, "rb");
+    if (!f) { sayo_set_error("cannot open %s", path); return -1; }
+#ifdef __APPLE__
+    CC_SHA1_CTX a;
+    CC_SHA256_CTX b;
+    CC_SHA1_Init(&a);
+    CC_SHA256_Init(&b);
+#else
+    uint32_t a[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 };
+    uint32_t b[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+    uint64_t total = 0;
+#endif
+    for (;;) {
+        size_t n = fread(scratch, 1, capacity, f);
+        if (ferror(f)) { fclose(f); sayo_set_error("cannot read %s", path); return -1; }
+#ifdef __APPLE__
+        CC_SHA1_Update(&a, scratch, (CC_LONG)n);
+        CC_SHA256_Update(&b, scratch, (CC_LONG)n);
+        if (n < capacity) {
+            CC_SHA1_Final(h1, &a);
+            CC_SHA256_Final(h2, &b);
+            break;
+        }
+#else
+        total += n;
+        if (n < capacity) {
+            md_run(a, sha1_block, scratch, n, total);
+            md_run(b, sha256_block, scratch, n, total);
+            for (int i = 0; i < 5; i++) put32(h1 + 4 * i, a[i]);
+            for (int i = 0; i < 8; i++) put32(h2 + 4 * i, b[i]);
+            break;
+        }
+        for (size_t i = 0; i < n; i += 64) {
+            sha1_block(a, scratch + i);
+            sha256_block(b, scratch + i);
+        }
+#endif
+    }
+    fclose(f);
+    return 0;
 }

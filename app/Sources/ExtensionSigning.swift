@@ -30,6 +30,7 @@ struct ExtensionSigning: Equatable {
         let data: Data
         let details: ProfileDetails
         let certificates: [Data]
+        let requiresPairing: Bool
 
         init?(_ data: Data) {
             guard let plist = SayoCore.profilePlist(data),
@@ -44,6 +45,7 @@ struct ExtensionSigning: Equatable {
             self.data = data
             self.details = details
             certificates = plist["DeveloperCertificates"] as? [Data] ?? []
+            requiresPairing = plist["LocalProvision"] as? Bool == true
         }
 
         static func read(_ url: URL) -> Profile? {
@@ -68,6 +70,15 @@ struct ExtensionSigning: Equatable {
             }
             return nil
         }
+    }
+
+    /// Mirrors the main ID written by the engine. Explicit identities can
+    /// intentionally keep a distinct bundle ID for side-by-side installs.
+    static func hostID(original: String, requested: String, profile: ProfileDetails) -> String {
+        let pattern = profile.bundleID
+        let host = requested.isEmpty ? (profile.isWildcard ? original : pattern) : requested
+        if pattern.hasSuffix(".*"), !host.hasPrefix(pattern.dropLast()) { return String(pattern.dropLast()) + host }
+        return host
     }
 
     static func scan(_ app: URL) throws -> [Item] {
@@ -115,10 +126,8 @@ struct ExtensionSigning: Equatable {
         guard !revoked else { throw SayoError(L("Certificate revoked")) }
         guard let signer = SayoCore.certDetails(certificate), signer.notBefore <= Date(), signer.notAfter > Date()
         else { throw SayoError(L("Invalid certificate")) }
-        var host = requested.isEmpty ? original : requested
+        let host = Self.hostID(original: original, requested: requested, profile: main.details)
         let pattern = main.details.bundleID
-        if !main.details.isWildcard && requested.isEmpty { host = pattern }
-        if pattern.hasSuffix(".*"), !host.hasPrefix(pattern.dropLast()) { host = String(pattern.dropLast()) + host }
         func issue(_ profile: Profile, _ id: String) -> String? {
             profile.issue(for: id, team: main.details.teamID, certificate: certificate, device: deviceID)
         }

@@ -619,6 +619,17 @@ final class IPAImportTests: XCTestCase {
 
 @MainActor
 final class SelfUpdateKeepAliveTests: XCTestCase {
+    func testLegacySignedRecordsAndOTABuildNumber() throws {
+        let record = SignedApp(id: UUID(), libraryID: nil, name: "Test", bundleID: "example.test", version: "1.2",
+                               certificateName: "Test", signedAt: Date(), ipaFile: "Test.ipa", size: 1, tweaks: [])
+        let old = try JSONDecoder().decode(SignedApp.self, from: JSONEncoder().encode(record))
+        XCTAssertEqual(old.manifestVersion, "1.2")
+        var updated = old
+        updated.build = "42"
+        XCTAssertEqual(updated.manifestVersion, "42")
+        XCTAssertEqual(updated.version, "1.2")
+    }
+
     func testSelfUpdateReleasesOnlyItsOwnKeepAliveAndCanRetry() async throws {
         let server = InstallServer()
         try await server.start(port: Int.random(in: 30000...45000), secure: false)
@@ -632,7 +643,7 @@ final class SelfUpdateKeepAliveTests: XCTestCase {
                             version: "2", title: "Example", icon: nil, token: UUID().uuidString, trace: InstallTrace())
         let other = Served(ipa: dir.appendingPathComponent("other"), bundleID: own + ".other",
                            version: "2", title: "SayoSign", icon: nil, token: UUID().uuidString, trace: InstallTrace())
-        let payload = Data(repeating: 42, count: 720_000)
+        let payload = Data((0..<720_000).map { UInt8($0 % 251) })
         try payload.write(to: update.ipa)
         try payload.write(to: other.ipa)
         server.serve(other)
@@ -658,6 +669,20 @@ final class SelfUpdateKeepAliveTests: XCTestCase {
         XCTAssertTrue(server.holdsKeepAlive(update.token))
         XCTAssertTrue(server.holdsKeepAlive(other.token))
 
+        XCTAssertEqual((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Accept-Ranges"), "bytes")
+        var partial = request(update)
+        partial.setValue("bytes=13-300009", forHTTPHeaderField: "Range")
+        let (part, partialResponse) = try await client.data(for: partial)
+        XCTAssertEqual((partialResponse as? HTTPURLResponse)?.statusCode, 206)
+        XCTAssertEqual((partialResponse as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range"), "bytes 13-300009/720000")
+        XCTAssertEqual(part, payload.subdata(in: 13..<300010))
+        XCTAssertTrue(server.holdsKeepAlive(update.token))
+        partial.setValue("bytes=720000-", forHTTPHeaderField: "Range")
+        let (empty, invalidResponse) = try await client.data(for: partial)
+        XCTAssertEqual((invalidResponse as? HTTPURLResponse)?.statusCode, 416)
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertTrue(server.holdsKeepAlive(update.token))
+
         let otherRequest = request(other)
         async let regular = client.data(for: otherRequest)
         let (data, _) = try await client.data(for: request(update))
@@ -670,6 +695,8 @@ final class SelfUpdateKeepAliveTests: XCTestCase {
         server.withdraw(other.token)
         try await waitForRelease(other.token)
 
+        // A prior range probe has its own incomplete-transfer log entry.
+        let previousCount = InstallLog.shared.displayedEntries(session: update.trace.id).filter { $0.line.contains("transfer incomplete") }.count
         // Interrupt a retry before EOF. A partial GET must not count as a completed self-update.
         let file = try FileHandle(forWritingTo: update.ipa)
         try file.truncate(atOffset: 64 * 1024 * 1024)
@@ -677,10 +704,10 @@ final class SelfUpdateKeepAliveTests: XCTestCase {
         let (stream, _) = try await client.bytes(for: request(update))
         stream.task.cancel()
         for _ in 0..<200 {
-            if InstallLog.shared.displayedEntries(session: update.trace.id).contains(where: { $0.line.contains("transfer incomplete") }) { break }
+            if InstallLog.shared.displayedEntries(session: update.trace.id).filter({ $0.line.contains("transfer incomplete") }).count > previousCount { break }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        XCTAssertTrue(InstallLog.shared.displayedEntries(session: update.trace.id).contains { $0.line.contains("transfer incomplete") })
+        XCTAssertGreaterThan(InstallLog.shared.displayedEntries(session: update.trace.id).filter { $0.line.contains("transfer incomplete") }.count, previousCount)
         XCTAssertTrue(server.holdsKeepAlive(update.token))
         try payload.write(to: update.ipa)
         let (retry, _) = try await client.data(for: request(update))
