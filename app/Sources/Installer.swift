@@ -777,6 +777,21 @@ enum Installer {
         let opened = await UIApplication.shared.open(u)
         trace.note("itms-services open returned \(opened)", since: openedAt)
         guard opened else { server.withdraw(token); throw URLError(.unsupportedURL) }
+        if served.isSelfUpdate {
+            // Yield the foreground so iOS can replace this app. Do not exit:
+            // the local server must stay alive until the IPA transfer completes.
+            // This sideloaded app intentionally uses the private suspend selector.
+            let application = UIApplication.shared
+            let suspend = NSSelectorFromString("suspend")
+            if application.applicationState == .background {
+                trace.note("Self-update · already in background")
+            } else if application.responds(to: suspend) {
+                trace.note("Self-update · requesting Home Screen via suspend")
+                _ = application.perform(suspend)
+            } else {
+                trace.note("Self-update · suspend unavailable; return to Home Screen manually")
+            }
+        }
         return false
     }
 

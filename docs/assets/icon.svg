@@ -1,11 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<defs>
-<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB3A7"/><stop offset="0.55" stop-color="#FF7E8A"/><stop offset="1" stop-color="#F0566E"/></linearGradient>
-<radialGradient id="s" cx="0.3" cy="0.2" r="0.8"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.45"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
-</defs>
-<rect width="1024" height="1024" fill="url(#g)"/>
-<rect width="1024" height="1024" fill="url(#s)"/>
-<circle cx="512" cy="540" r="330" fill="#FFF4EE" opacity="0.95"/>
-<g transform="translate(232,170) scale(15.5)"><path fill="#DD2E44" d="M19.281 6.392c0 .405-2.37.405-2.37 0 0-.9-14.911-9.899-14.911-2.7v13.499c0 2.487 3.476 1.947 7.193.361-1.429 3.525-4.498 9.68-7.05 13.934-.229.382-.178.868.124 1.194.303.325.783.415 1.181.215l5.258-2.629c.441.726.931 1.868 1.376 2.906.333.778.678 1.582 1.024 2.275.144.287.417.488.734.54.053.009.107.013.16.013.263 0 .518-.104.707-.293 1.42-1.419 3.429-8.395 4.793-14.093 1.364 5.698 3.373 12.674 4.793 14.093.188.189.444.293.707.293.053 0 .106-.004.16-.013.317-.052.591-.253.734-.54.347-.693.691-1.497 1.024-2.275.445-1.038.935-2.181 1.376-2.906l5.258 2.629c.398.198.879.111 1.181-.215.303-.326.352-.812.124-1.194-2.735-4.558-6.061-11.296-7.328-14.643C29.652 18.933 34 20.02 34 17.19V3.691c0-7.198-14.719 1.801-14.719 2.701z"/><path fill="#A0041E" d="M2.114 17.869c1.177 3.199 11.468-1.787 14.86-5.179.31-.31.549-.602.758-.885-10.446.252-14.542 3.857-15.618 6.064zm16.482-6.068c.212.285.453.578.765.89 3.6 3.6 14.639 8.999 14.639 4.5v-.209c-1.671-2.199-6.037-5.022-15.404-5.181z"/><path fill="#EA596E" d="M22 11.4c0 1.988-1.611 3.6-3.599 3.6h-1.802C14.611 15 13 13.388 13 11.4V7.6C13 5.612 14.611 4 16.599 4h1.802C20.389 4 22 5.612 22 7.6v3.8z"/></g>
-<g transform="translate(560,560) scale(8.2) rotate(8)"><path fill="#99AAB5" d="M31.986 32.729c-.292.167-.626.271-.987.271-1.104 0-2-.896-2-2s.896-2 2-2 2 .896 2 2c0 .361-.104.695-.271.987l3.146 3.146L34.999 28l-9-7-5 5 7 9 7.134.876-3.147-3.147z"/><path fill="#66757F" d="M13.643 5.308c1.151 1.151 1.151 3.016 0 4.167l-4.167 4.168c-1.151 1.15-3.018 1.15-4.167 0L1.141 9.475c-1.15-1.151-1.15-3.016 0-4.167l4.167-4.167c1.15-1.151 3.016-1.151 4.167 0l4.168 4.167z"/><path fill="#31373D" d="M26.643 18.309L9.44 1.105 1.107 9.44l17.202 17.202c1.15 1.15 3.016 1.15 4.168 0l4.166-4.168c1.15-1.15 1.15-3.015 0-4.165z"/><path fill="#66757F" d="M8.225 16.56l8.334-8.335 2.124 2.125-8.333 8.334z"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <title>SayoSign — S / Motion</title>
+  <desc>A custom, forward-cut S monogram flowing from lime through mint and cyan to periwinkle on deep graphite.</desc>
+  <defs>
+    <linearGradient id="bg" x1="100" y1="0" x2="900" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#242D2C"/><stop offset="0.5" stop-color="#172125"/><stop offset="1" stop-color="#111725"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="translate(688 750) rotate(-130) scale(720 580)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#497CDE" stop-opacity="0.13"/><stop offset="1" stop-color="#497CDE" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mark" x1="348" y1="217" x2="694" y2="811" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ECFF9A"/>
+      <stop offset="0.23" stop-color="#BEF55C"/>
+      <stop offset="0.49" stop-color="#5DE2B1"/>
+      <stop offset="0.73" stop-color="#45C9ED"/>
+      <stop offset="1" stop-color="#858CFF"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 0h1024v1024H0z" fill="url(#bg)"/>
+  <path d="M0 0h1024v1024H0z" fill="url(#glow)"/>
+  <!-- Bespoke S: parallel forward cuts, a broad diagonal spine,
+       and open counters. No stock functional symbols. -->
+  <path d="M409 248H790L706 390H431L680 532C722 556 744 594 744 642V656C744 730 692 778 616 778H234L318 636H593L344 494C302 470 280 432 280 384V370C280 296 332 248 409 248Z" fill="#000000" fill-opacity="0.18" transform="translate(0 14)"/>
+  <path d="M409 248H790L706 390H431L680 532C722 556 744 594 744 642V656C744 730 692 778 616 778H234L318 636H593L344 494C302 470 280 432 280 384V370C280 296 332 248 409 248Z" fill="url(#mark)"/>
+  <!-- A precise diagonal incision gives the silhouette a stencil identity. -->
+  <path d="M409 445L638 576" stroke="#1B282D" stroke-width="18"/>
 </svg>
