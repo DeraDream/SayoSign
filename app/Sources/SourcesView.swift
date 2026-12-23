@@ -51,7 +51,10 @@ struct SourcesView: View {
             .navigationBarHidden(true)
             .hideSystemTabBar()
             .sheet(item: $sourceInfo) { SourceInfoSheet(id: $0.id) }
-            .sheet(isPresented: $adding) { SourceURLSheet() }
+            .sheet(isPresented: $adding) {
+                if #available(iOS 16, *) { SourceURLSheet().presentationDetents([.medium, .large]) }
+                else { SourceURLSheet() }
+            }
             .sheet(item: $editing) { source in
                 if #available(iOS 16, *) { SourceURLSheet(source: source).presentationDetents([.medium, .large]) }
                 else { SourceURLSheet(source: source) }

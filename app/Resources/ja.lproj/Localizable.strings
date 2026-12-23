@@ -543,3 +543,6 @@
 "Edit source URL" = "ソースのURLを編集";
 "Save" = "保存";
 "Source changed or removed" = "ソースが変更または削除されました";
+"Recommended sources" = "おすすめのソース";
+"Added" = "追加済み";
+"Third-party sources. Review their contents before adding." = "サードパーティのソースです。追加前に内容をご確認ください。";

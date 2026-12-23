@@ -543,3 +543,6 @@
 "Edit source URL" = "Изменить URL источника";
 "Save" = "Сохранить";
 "Source changed or removed" = "Источник изменён или удалён";
+"Recommended sources" = "Рекомендуемые источники";
+"Added" = "Добавлен";
+"Third-party sources. Review their contents before adding." = "Сторонние источники. Проверьте их содержимое перед добавлением.";

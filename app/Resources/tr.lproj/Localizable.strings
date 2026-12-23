@@ -543,3 +543,6 @@
 "Edit source URL" = "Kaynak adresini düzenle";
 "Save" = "Kaydet";
 "Source changed or removed" = "Kaynak değiştirildi veya kaldırıldı";
+"Recommended sources" = "Önerilen kaynaklar";
+"Added" = "Eklendi";
+"Third-party sources. Review their contents before adding." = "Üçüncü taraf kaynaklar. Eklemeden önce içeriklerini inceleyin.";

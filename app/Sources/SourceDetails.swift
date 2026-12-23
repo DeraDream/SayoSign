@@ -238,6 +238,8 @@ struct SourceURLSheet: View {
     @State private var urlText: String
     @State private var errorMessage: String?
     @State private var saving: Task<Void, Never>?
+    @State private var addingRecommendationID: String?
+    @State private var recommendationErrors: [String: String] = [:]
     @FocusState private var focused: Bool
 
     init(source: RepoSource? = nil) {
@@ -270,6 +272,87 @@ struct SourceURLSheet: View {
                 if !Task.isCancelled { errorMessage = error.localizedDescription }
             }
         }
+    }
+
+    private func addRecommendation(_ item: RecommendedSource) {
+        guard saving == nil,
+              !state.sources.contains(where: { RecommendedSources.identity($0.url) == item.id }) else { return }
+        focused = false
+        Haptics.medium()
+        recommendationErrors[item.id] = nil
+        addingRecommendationID = item.id
+        saving = Task {
+            defer { saving = nil; addingRecommendationID = nil }
+            do {
+                try await state.saveSource(item.url)
+                // Keep the sheet open so more recommendations can be added.
+                Haptics.selection()
+            } catch {
+                if !Task.isCancelled { recommendationErrors[item.id] = error.localizedDescription }
+            }
+        }
+    }
+
+    private var recommendations: some View {
+        let subscribed = Set(state.sources.map { RecommendedSources.identity($0.url) })
+        return VStack(alignment: .leading, spacing: 12) {
+            DividerSoft()
+            Text(L("Recommended sources"))
+                .font(SayoType.title3)
+                .foregroundColor(Theme.textPrimary)
+            Text(L("Third-party sources. Review their contents before adding."))
+                .font(SayoType.caption)
+                .foregroundColor(Theme.textTertiary)
+            LazyVStack(spacing: 0) {
+                ForEach(RecommendedSources.all) { item in
+                    recommendationRow(item, added: subscribed.contains(item.id))
+                    if item.id != RecommendedSources.all.last?.id {
+                        DividerSoft().padding(.horizontal, 14)
+                    }
+                }
+            }
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+        }
+        .accessibilityIdentifier("sources.recommendations")
+    }
+
+    private func recommendationRow(_ item: RecommendedSource, added: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { addRecommendation(item) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundColor(Theme.lilac)
+                        .frame(width: 30)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.name).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
+                        Text(item.url).font(SayoType.micro).foregroundColor(Theme.textTertiary)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 4)
+                    if addingRecommendationID == item.id {
+                        ProgressView().accessibilityLabel(L("Loading source"))
+                    } else if added {
+                        Label(L("Added"), systemImage: "checkmark.circle.fill")
+                            .font(SayoType.caption).foregroundColor(Theme.success)
+                    } else {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.system(size: 24)).foregroundColor(Theme.lilac)
+                    }
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(added || saving != nil)
+            .accessibilityLabel(L("Add source") + ": " + item.name)
+            .accessibilityValue(added ? L("Added") : item.url)
+            .accessibilityIdentifier("sources.recommended." + item.name)
+            if let error = recommendationErrors[item.id] {
+                BannerView(kind: .warning, text: error)
+            }
+        }
+        .padding(14)
     }
 
     var body: some View {
@@ -318,7 +401,7 @@ struct SourceURLSheet: View {
                             BannerView(kind: .warning, text: errorMessage)
                         }
                         Button(action: submit) {
-                            if saving != nil {
+                            if saving != nil && addingRecommendationID == nil {
                                 HStack {
                                     ProgressView().tint(.white)
                                     Text(L("Loading source"))
@@ -330,6 +413,7 @@ struct SourceURLSheet: View {
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(disabled)
                         .opacity(disabled && saving == nil ? 0.55 : 1)
+                        if source == nil { recommendations }
                     }
                     .padding(20)
                 }
@@ -342,7 +426,7 @@ struct SourceURLSheet: View {
             }
             .interactiveDismissDisabled(saving != nil)
             .onDisappear { saving?.cancel() }
-            .onAppear { focused = source == nil }
+            .onAppear { focused = false }
         }
         .navigationViewStyle(.stack)
     }

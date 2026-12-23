@@ -676,3 +676,6 @@
 "Discard changes" = "放弃更改";
 "Keep editing" = "继续编辑";
 "Source changed or removed" = "软件源已变更或已删除，请返回列表查看。";
+"Recommended sources" = "推荐软件源";
+"Added" = "已添加";
+"Third-party sources. Review their contents before adding." = "以下为第三方软件源，添加前请自行确认其内容。";

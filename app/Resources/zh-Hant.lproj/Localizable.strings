@@ -630,3 +630,6 @@
 "Discard changes" = "放棄變更";
 "Keep editing" = "繼續編輯";
 "Source changed or removed" = "軟體源已變更或已刪除，請返回列表查看。";
+"Recommended sources" = "推薦軟體源";
+"Added" = "已新增";
+"Third-party sources. Review their contents before adding." = "以下為第三方軟體源，新增前請自行確認其內容。";

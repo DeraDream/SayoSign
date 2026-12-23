@@ -543,3 +543,6 @@
 "Edit source URL" = "Modifier l’URL de la source";
 "Save" = "Enregistrer";
 "Source changed or removed" = "Source modifiée ou supprimée";
+"Recommended sources" = "Sources recommandées";
+"Added" = "Ajoutée";
+"Third-party sources. Review their contents before adding." = "Sources tierces. Vérifiez leur contenu avant de les ajouter.";

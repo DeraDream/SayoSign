@@ -52,6 +52,23 @@ final class SayoSignUITests: XCTestCase {
         back.tap()
     }
 
+    func testAddSourceSheetShowsRecommendationsWithoutOpeningKeyboard() {
+        tapTab(2, "recommended-sources-home")
+        app.buttons["sources.add"].tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let first = app.buttons["sources.recommended.RyukSign"]
+        for _ in 0..<4 {
+            if first.exists && first.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(first.exists && first.isHittable)
+        XCTAssertTrue(app.buttons["sources.recommended.Yuki’s Source"].exists)
+        shot("recommended-sources-sheet")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["sources.add"].waitForExistence(timeout: 3))
+    }
+
     func testSettingsHomeAndAppearancePreviews() {
         tapTab(3, "settings-new-home")
         let about = app.buttons["settings.about"]
