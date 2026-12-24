@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct LibraryView: View {
@@ -265,29 +266,68 @@ private struct LibraryRowLabel: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            AppIconView(image: source.flatMap { state.icon(for: $0) }, size: 50)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.name).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
-                if showID { Text(entry.bundleID).truncationMode(.middle) }
-                switch entry {
-                case .imported(let app):
-                    Text("v" + app.version + (update.map { " → " + $0.version } ?? "") + " · " + formatSize(app.size))
-                        .font(SayoType.caption).minimumScaleFactor(0.8)
-                    if app.encrypted { Text(L("Encrypted")).foregroundColor(Theme.danger) }
-                case .signed(let app):
-                    Text("v\(app.version) · \(formatSize(app.size))").font(SayoType.caption)
-                    Text(app.certificateName + " · " + app.signedAt.sayoRelative)
-                    if let expiry = app.validUntil ?? (app.viaAppleID == true ? app.signedAt.addingTimeInterval(7 * 86400) : nil) {
-                        let days = Calendar.current.dateComponents([.day], from: Date(), to: expiry).day ?? 0
-                        if days < 7 || app.viaAppleID == true {
-                            Text(expiry <= Date() ? L("Expired") : LF("%d days left", days))
-                                .foregroundColor(days <= 2 ? Theme.danger : Theme.textSecondary)
-                        }
-                    }
-                }
-            }.font(SayoType.micro).foregroundColor(Theme.textSecondary).lineLimit(1)
+            AppIconView(image: icon, size: 50)
+            content
             Spacer(minLength: 0)
         }
+    }
+
+    private var icon: UIImage? {
+        guard let source else { return nil }
+        return state.icon(for: source)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(entry.name).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
+            if showID { Text(entry.bundleID).truncationMode(.middle) }
+            metadata
+        }
+        .font(SayoType.micro).foregroundColor(Theme.textSecondary).lineLimit(1)
+    }
+
+    @ViewBuilder private var metadata: some View {
+        switch entry {
+        case .imported(let app): importedMetadata(app)
+        case .signed(let app): signedMetadata(app)
+        }
+    }
+
+    private func importedMetadata(_ app: LibraryApp) -> some View {
+        // Resolve strings outside the ViewBuilder to keep the constraint solver
+        // from expanding string overloads, Optional.map and SwiftUI at once.
+        let updateText = update.map { " → " + $0.version } ?? ""
+        let versionText = "v\(app.version)\(updateText) · \(formatSize(app.size))"
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(versionText).font(SayoType.caption).minimumScaleFactor(0.8)
+            if app.encrypted { Text(L("Encrypted")).foregroundColor(Theme.danger) }
+        }
+    }
+
+    private func signedMetadata(_ app: SignedApp) -> some View {
+        let versionText = "v\(app.version) · \(formatSize(app.size))"
+        let certificateText = app.certificateName + " · " + app.signedAt.sayoRelative
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(versionText).font(SayoType.caption)
+            Text(certificateText)
+            expiryLabel(app)
+        }
+    }
+
+    @ViewBuilder private func expiryLabel(_ app: SignedApp) -> some View {
+        if let expiry = expirationDate(app) {
+            let days = Calendar.current.dateComponents([.day], from: Date(), to: expiry).day ?? 0
+            if days < 7 || app.viaAppleID == true {
+                Text(expiry <= Date() ? L("Expired") : LF("%d days left", days))
+                    .foregroundColor(days <= 2 ? Theme.danger : Theme.textSecondary)
+            }
+        }
+    }
+
+    private func expirationDate(_ app: SignedApp) -> Date? {
+        if let expiry = app.validUntil { return expiry }
+        guard app.viaAppleID == true else { return nil }
+        return app.signedAt.addingTimeInterval(7 * 86400)
     }
 }
 
