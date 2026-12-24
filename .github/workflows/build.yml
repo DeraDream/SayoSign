@@ -35,7 +35,12 @@ jobs:
           path: build/sayosign
 
   ios:
-    runs-on: macos-15-intel
+    # Never assign pull-request code to a personal, persistent build machine.
+    if: github.repository == 'DeraDream/SayoSign' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, macOS, ARM64, mac-mini]
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "2"
     steps:
       - name: Validate manual release tag
         if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
@@ -46,29 +51,49 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
-      - name: Confirm Intel runner
-        run: test "$(uname -m)" = x86_64
-      - name: Select newest Xcode
+          persist-credentials: false
+      - name: Prepare Mac mini tools
         run: |
-          XC=$(ls -d /Applications/Xcode_*.app | grep -v beta | sort -V | tail -1)
-          echo "Using $XC"
-          sudo xcode-select -s "$XC"
+          test "$(uname -m)" = arm64
+          echo /opt/homebrew/bin >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+          for tool in rustup cargo xcodegen python3; do
+            command -v "$tool" || { echo "Missing build tool: $tool"; exit 1; }
+          done
+          rustc --version
+          cargo --version
+          xcodegen --version
+      - name: Use local Xcode without changing system settings
+        run: |
+          DEVELOPER="$(xcode-select -p)"
+          if [ ! -d "$DEVELOPER/Platforms/iPhoneOS.platform" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
+            DEVELOPER=/Applications/Xcode.app/Contents/Developer
+          fi
+          test -d "$DEVELOPER/Platforms/iPhoneOS.platform"
+          export DEVELOPER_DIR="$DEVELOPER"
+          echo "DEVELOPER_DIR=$DEVELOPER" >> "$GITHUB_ENV"
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Test wireless HTTP boundaries
+        run: |
+          if [ -f tests/WirelessHTTPTest.swift ]; then
+            swiftc app/Sources/WirelessHTTP.swift tests/WirelessHTTPTest.swift -o "$RUNNER_TEMP/wireless-http-test"
+            "$RUNNER_TEMP/wireless-http-test"
+          fi
       - name: Build the idevice bridge (Rust)
         run: |
           rustup target add aarch64-apple-ios
           cd rust/sayoidev
           IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build --release --target aarch64-apple-ios
           ls -la target/aarch64-apple-ios/release/libsayoidev.a
-      - name: Install XcodeGen
-        run: brew install xcodegen
       - name: Generate project
         run: xcodegen generate
       - name: Build
         run: |
           set -o pipefail
           xcodebuild -project SayoSign.xcodeproj -scheme SayoSign -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath DerivedData \
+            -jobs 2 -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tee xcodebuild.log | grep -E "error:|warning: unre|BUILD" || true
           # xcodebuild's status is swallowed above (to keep the log short); a failed build
           # still leaves a partial .app behind, so require the finished bundle.
