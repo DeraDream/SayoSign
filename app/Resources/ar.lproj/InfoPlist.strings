@@ -1,1 +1,1 @@
-"NSLocalNetworkUsageDescription" = "يشغّل SayoSign خادمًا صغيرًا على هذا iPhone لتثبيت التطبيقات الموقّعة ولإقرانه في وضع المطوّر.";
+"NSLocalNetworkUsageDescription" = "يستخدم SayoSign الشبكة المحلية لاستقبال ملفات IPA من الكمبيوتر وتثبيت التطبيقات الموقّعة وإقران هذا iPhone في وضع المطوّر.";

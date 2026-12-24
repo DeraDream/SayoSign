@@ -52,6 +52,27 @@ final class SayoSignUITests: XCTestCase {
         back.tap()
     }
 
+    func testWirelessTransferEntrypointsDoNotStartTheService() {
+        tapTab(0, "wireless-library")
+        app.buttons["library.add"].tap()
+        let entry = app.buttons["library.wireless"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 3))
+        entry.tap()
+        let toggle = app.switches["wireless.toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertFalse(app.staticTexts["wireless.address"].exists)
+        shot("wireless-transfer-off")
+        app.buttons["Close"].tap()
+
+        tapTab(3, "wireless-settings")
+        openSetting("settings.wireless")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertFalse(app.staticTexts["wireless.address"].exists)
+        app.buttons["Close"].tap()
+    }
+
     func testAddSourceSheetShowsRecommendationsWithoutOpeningKeyboard() {
         tapTab(2, "recommended-sources-home")
         app.buttons["sources.add"].tap()

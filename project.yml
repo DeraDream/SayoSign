@@ -6,8 +6,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.4.16"
-    CURRENT_PROJECT_VERSION: "22"
+    MARKETING_VERSION: "1.4.17"
+    CURRENT_PROJECT_VERSION: "23"
     SWIFT_VERSION: "5.0"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
@@ -49,7 +49,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: SayoSign runs a tiny server on this iPhone to install signed apps and to pair with this iPhone in Developer Mode.
+        NSLocalNetworkUsageDescription: SayoSign uses the local network to receive IPA files from your computer, install signed apps, and pair with this iPhone in Developer Mode.
         NSBonjourServices: [_remotepairing-pairable-host._tcp, _remotepairing._tcp]
         LSApplicationQueriesSchemes: [itms-services, apple-magnifier, filza, santander]
         CFBundleURLTypes:

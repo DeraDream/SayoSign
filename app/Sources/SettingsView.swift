@@ -7,6 +7,8 @@ struct SettingsView: View {
     @State private var setup = false
     @State private var confirmReset = false
     @State private var manageStorage = false
+    @State private var showWireless = false
+    @ObservedObject private var wireless = WirelessTransfer.shared
     @State private var pairing = false
     @State private var account: StoredCertificate?
     @State private var signIn = false
@@ -117,6 +119,7 @@ struct SettingsView: View {
             .sheet(isPresented: $about) { AboutView().environmentObject(state) }
             .sheet(isPresented: $showUpdates) { UpdatesView() }
             .sheet(isPresented: $manageStorage) { SigningStorageView().environmentObject(state) }
+            .fullScreenCover(isPresented: $showWireless) { WirelessTransferView() }
         }
         .navigationViewStyle(.stack)
     }
@@ -234,6 +237,10 @@ struct SettingsView: View {
             accountPanel
             anisettePanel
         }
+        DividerSoft().padding(.leading, 44)
+        SettingsLinkRow(title: L("Wireless transfer"), symbol: "wifi", tint: Theme.mint,
+                        value: L(wireless.enabled ? "Running" : "Off"),
+                        accessibilityID: "settings.wireless") { showWireless = true }
         DividerSoft().padding(.leading, 44)
         SettingsLinkRow(title: L("Manage storage"), symbol: "internaldrive.fill", tint: Theme.gold,
                         accessibilityID: "settings.storage") { manageStorage = true }

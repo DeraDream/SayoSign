@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SayoSign · Wireless transfer</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5f6;--card:#fff;--ink:#19232a;--muted:#65737e;--line:#e1e7eb;--accent:#087f89;--wash:#e8f5f4;--danger:#b83245}
+@media(prefers-color-scheme:dark){:root{--bg:#11191f;--card:#1b252e;--ink:#edf5fa;--muted:#9bafbc;--line:#30414b;--accent:#7ee1d4;--wash:#213b3d;--danger:#ffa0ab}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,sans-serif}main{max-width:780px;margin:auto;padding:56px 24px}header{display:flex;align-items:center;gap:14px;margin-bottom:30px}.mark{display:grid;place-items:center;width:52px;height:52px;border-radius:15px;background:linear-gradient(135deg,#d6ff70,#4dcfe0,#858cff);color:#15282c;font-size:32px;font-weight:900;font-style:italic}h1{font-size:25px;letter-spacing:-.6px;margin:0}header p{margin:0;color:var(--muted);font-size:14px}.card{padding:26px;border-radius:24px;background:var(--card);margin-bottom:18px;border:1px solid var(--line)}h2{font-size:19px;margin:0 0 10px}p{margin:8px 0;color:var(--muted)}button,input{font:inherit}button{cursor:pointer;border:0;border-radius:12px;background:var(--accent);color:var(--bg);font-weight:650;padding:12px 22px;min-height:46px}button:disabled{opacity:.5;cursor:wait}input[type=text]{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);width:180px;font:24px ui-monospace,monospace;letter-spacing:5px}form{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:22px}label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}.drop{border:2px dashed var(--line);text-align:center;padding:42px 20px;transition:.15s}.drop.over{background:var(--wash);border-color:var(--accent)}.drop p{margin-bottom:20px}.error{color:var(--danger);overflow-wrap:anywhere}.foot{font-size:13px}.row{padding:18px 0;border-top:1px solid var(--line)}.name{font-weight:650;overflow-wrap:anywhere}.status{font-size:14px;color:var(--muted);margin-top:5px;overflow-wrap:anywhere}.ok{color:var(--accent)}progress{display:block;appearance:none;width:100%;height:6px;border:0;border-radius:9px;overflow:hidden;margin-top:12px;background:var(--line)}progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--accent)}progress::-moz-progress-bar{background:var(--accent)}.retry{font-size:13px;padding:5px 12px;min-height:34px;margin-top:8px}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><div class="mark" aria-hidden="true">S</div><div><h1>SayoSign</h1><p data-t="title">Wireless transfer</p></div></header>
+<section id="login" class="card">
+<h2 data-t="connect">Connect to your iPhone</h2>
+<p data-t="codeHelp">Enter the six-digit access code shown in SayoSign.</p>
+<form id="auth"><div><label for="code" data-t="code">Access code</label><input id="code" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required autocomplete="off" autofocus></div><button id="connect" data-t="connectButton">Connect</button></form>
+<p id="authError" class="error" role="alert"></p>
+</section>
+<section id="uploader" hidden>
+<div id="drop" class="card drop"><h2 data-t="drop">Drop IPA files here</h2><p data-t="limit">IPA files only · Up to 4 GB each · One file at a time</p><button id="choose" data-t="choose">Choose files</button><input id="files" type="file" accept=".ipa" multiple hidden></div>
+<p id="uploadError" class="error" role="alert"></p>
+<div class="card"><h2 data-t="recent">Recent transfers</h2><p id="empty" data-t="empty">Received files will appear here.</p><div id="transfers" aria-live="polite"></div></div>
+</section>
+<p class="foot" data-t="foreground">Keep SayoSign in the foreground on your iPhone until importing finishes.</p>
+<p class="foot" data-t="privacy">Local, unencrypted HTTP. Use trusted Wi-Fi. No files are sent to an external server.</p>
+</main>
+<script>
+'use strict';
+const zh = navigator.language.toLowerCase().startsWith('zh');
+const en = {title:'Wireless transfer',connect:'Connect to your iPhone',codeHelp:'Enter the six-digit access code shown in SayoSign.',code:'Access code',connectButton:'Connect',drop:'Drop IPA files here',limit:'IPA files only · Up to 4 GB each · One file at a time',choose:'Choose files',recent:'Recent transfers',empty:'Received files will appear here.',foreground:'Keep SayoSign in the foreground on your iPhone until importing finishes.',privacy:'Local, unencrypted HTTP. Use trusted Wi-Fi. No files are sent to an external server.',queued:'Queued',uploading:'Uploading',importing:'Upload complete · Importing on iPhone…',imported:'Added to library',failed:'Transfer failed',offline:'Connection lost. Check that SayoSign is open and wireless transfer is on.',invalid:'Choose non-empty IPA files no larger than 4 GB.',max:'Queue at most 20 files at a time.',retry:'Retry',expired:'Session expired. Enter the access code again.',timeout:'Import is still pending. Check the result on your iPhone before retrying.'};
+const cn = {title:'无线传输',connect:'连接到你的 iPhone',codeHelp:'输入 SayoSign 页面显示的六位访问码。',code:'访问码',connectButton:'连接',drop:'将 IPA 文件拖放到这里',limit:'仅支持 IPA · 单个文件最大 4 GB · 依次上传和导入',choose:'选择文件',recent:'最近传输',empty:'接收的文件会显示在这里。',foreground:'请保持 iPhone 上的 SayoSign 在前台，直到文件导入完成。',privacy:'使用局域网明文 HTTP，请仅在可信 Wi-Fi 下使用。文件不会上传到外部服务器。',queued:'等待上传',uploading:'正在上传',importing:'上传完成 · 正在手机上导入…',imported:'已加入资料库',failed:'传输失败',offline:'连接中断，请确认 SayoSign 保持打开且无线传输已开启。',invalid:'请选择非空的 IPA 文件，单个文件不超过 4 GB。',max:'一次最多排队 20 个文件。',retry:'重试',expired:'会话已失效，请重新输入访问码。',timeout:'导入仍未完成，重试前请先在手机上确认结果。'};
+const t = zh ? cn : en;
+document.documentElement.lang = zh ? 'zh-CN' : 'en';
+document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t[el.dataset.t]; });
+const $ = id => document.getElementById(id);
+const rows = new Map();
+let authenticated = false, working = false, pending = [], refreshing = false;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+function loggedOut() { authenticated=false; $('login').hidden=false; $('uploader').hidden=true; $('authError').textContent=t.expired; }
+async function api(path, options={}, quiet=false) {
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),15000);
+  try {
+    const response=await fetch(path,{credentials:'same-origin',cache:'no-store',...options,signal:controller.signal});
+    let data; try { data=await response.json(); } catch { throw new Error(t.offline); }
+    if(response.status===401 && path!=='/api/auth' && !quiet) loggedOut();
+    if(!response.ok) throw new Error(data.error || t.failed);
+    return data;
+  } finally { clearTimeout(timer); }
+}
+function makeRow(name) {
+  $('empty').hidden=true;
+  const root=document.createElement('div'); root.className='row';
+  const title=document.createElement('div'); title.className='name'; title.textContent=name;
+  const status=document.createElement('div'); status.className='status'; status.textContent=t.queued;
+  const progress=document.createElement('progress'); progress.max=1; progress.value=0;
+  const retry=document.createElement('button'); retry.className='retry'; retry.textContent=t.retry; retry.hidden=true;
+  root.append(title,status,progress,retry); $('transfers').prepend(root);
+  // Retain a bounded on-screen history; file data is never read into JS memory.
+  while($('transfers').children.length>70) $('transfers').lastElementChild.remove();
+  return {root,status,progress,retry};
+}
+function apply(row, record) {
+  row.status.textContent=record.stage==='failed' ? (record.error || t.failed) : t[record.stage];
+  row.status.className='status '+(record.stage==='failed'?'error':record.stage==='imported'?'ok':'');
+  row.progress.hidden=record.stage!=='uploading';
+  if(record.total>0) row.progress.value=record.received/record.total;
+}
+async function snapshot() { return await api('/api/transfers'); }
+async function refreshHistory() {
+  if(!authenticated || working || refreshing) return;
+  refreshing=true;
+  try {
+    const records=await snapshot();
+    for(const record of records.slice().reverse()) {
+      let row=rows.get(record.id);
+      if(!row) { row=makeRow(record.name); rows.set(record.id,row); }
+      apply(row,record);
+    }
+    for(const [id,row] of rows) if(!row.root.isConnected) rows.delete(id);
+    $('uploadError').textContent='';
+  } catch(error) { $('uploadError').textContent=error.message || t.offline; }
+  finally { refreshing=false; }
+}
+$('auth').addEventListener('submit',async event => {
+  event.preventDefault(); $('connect').disabled=true; $('authError').textContent='';
+  try {
+    await api('/api/auth',{method:'POST',headers:{'X-SayoSign-Transfer':'1','Content-Type':'text/plain'},body:$('code').value});
+    $('code').value=''; authenticated=true; $('login').hidden=true; $('uploader').hidden=false;
+    await refreshHistory(); processQueue();
+  } catch(error) { $('authError').textContent=error.message || t.offline; }
+  finally { $('connect').disabled=false; }
+});
+function upload(file,row) {
+  return new Promise((resolve,reject) => {
+    const xhr=new XMLHttpRequest(); xhr.open('POST','/api/upload');
+    xhr.setRequestHeader('X-SayoSign-Transfer','1');
+    xhr.setRequestHeader('X-Filename',encodeURIComponent(file.name));
+    xhr.setRequestHeader('Content-Type','application/octet-stream');
+    xhr.upload.onprogress=event => {
+      if(event.lengthComputable) { row.progress.value=event.loaded/event.total; row.status.textContent=t.uploading+' '+Math.floor(100*event.loaded/event.total)+'%'; }
+    };
+    xhr.timeout=30*60*1000;
+    xhr.ontimeout=() => reject(new Error(t.offline));
+    xhr.onerror=() => reject(new Error(t.offline));
+    xhr.onabort=() => reject(new Error(t.failed));
+    xhr.onload=() => {
+      let data; try { data=JSON.parse(xhr.responseText); } catch { reject(new Error(t.offline)); return; }
+      if(xhr.status===401) loggedOut();
+      if(xhr.status===202 && data.id) resolve(data.id);
+      else reject(new Error(data.error || t.failed));
+    };
+    xhr.send(file);
+  });
+}
+async function waitForImport(id,row) {
+  const deadline=Date.now()+15*60*1000;
+  while(Date.now()<deadline) {
+    const list=await snapshot();
+    const record=list.find(item=>item.id===id);
+    if(!record) throw new Error(t.offline);
+    apply(row,record);
+    if(record.stage==='imported') return;
+    if(record.stage==='failed') throw new Error(record.error || t.failed);
+    await pause(1000);
+  }
+  throw new Error(t.timeout);
+}
+function enqueue(files) {
+  $('uploadError').textContent='';
+  for(const file of files) {
+    if(pending.length>=20) { $('uploadError').textContent=t.max; break; }
+    if(!file.name.toLowerCase().endsWith('.ipa') || file.size===0 || file.size>4294967296) { $('uploadError').textContent=t.invalid; continue; }
+    pending.push({file,row:makeRow(file.name)});
+  }
+  processQueue();
+}
+async function processQueue() {
+  if(working || !authenticated) return;
+  working=true;
+  while(pending.length && authenticated) {
+    const job=pending.shift(), {file,row}=job;
+    row.retry.hidden=true; row.status.className='status'; row.progress.hidden=false; row.progress.value=0; row.status.textContent=t.uploading;
+    try {
+      const id=await upload(file,row); rows.set(id,row);
+      row.status.textContent=t.importing; row.progress.hidden=true;
+      await waitForImport(id,row);
+    } catch(error) {
+      row.status.textContent=error.message || t.offline; row.status.className='status error'; row.progress.hidden=true;
+      row.retry.hidden=false;
+      row.retry.onclick=()=>{ if(pending.length>=20) return; row.retry.hidden=true; pending.push(job); processQueue(); };
+    }
+  }
+  working=false;
+  await refreshHistory();
+}
+$('choose').onclick=()=>$('files').click();
+$('files').onchange=()=>{ enqueue(Array.from($('files').files)); $('files').value=''; };
+const drop=$('drop');
+window.addEventListener('dragover',event=>event.preventDefault());
+window.addEventListener('drop',event=>event.preventDefault());
+drop.addEventListener('dragover',event=>{event.preventDefault();drop.classList.add('over');});
+drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+drop.addEventListener('drop',event=>{event.preventDefault();drop.classList.remove('over');if(authenticated)enqueue(Array.from(event.dataTransfer.files));});
+window.addEventListener('beforeunload',event=>{if(working || pending.length){event.preventDefault();event.returnValue='';}});
+setInterval(refreshHistory,2000);
+(async()=>{try{await api('/api/transfers',{},true);authenticated=true;$('login').hidden=true;$('uploader').hidden=false;await refreshHistory();}catch{}})();
+</script>
+</body>
+</html>

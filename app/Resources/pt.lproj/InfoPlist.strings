@@ -1,1 +1,1 @@
-"NSLocalNetworkUsageDescription" = "O SayoSign executa um pequeno servidor neste iPhone para instalar apps assinados e emparelhá-lo no Modo de Programador.";
+"NSLocalNetworkUsageDescription" = "O SayoSign usa a rede local para receber ficheiros IPA do computador, instalar apps assinadas e emparelhar este iPhone no Modo de Programador.";

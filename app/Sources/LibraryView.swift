@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject private var updates = UpdateStore.shared
+    @ObservedObject private var wireless = WirelessTransfer.shared
+    @State private var showWireless = false
     @State private var urlPrompt = false
     @State private var urlText = ""
     @State private var segment = 0
@@ -26,6 +28,7 @@ struct LibraryView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
                         topBar
+                        if wireless.enabled { WirelessTransferBanner { showWireless = true } }
                         certificateStatus
                         if updates.hasUpdate, let latest = updates.latestVersion {
                             Button { showUpdates = true } label: {
@@ -54,6 +57,7 @@ struct LibraryView: View {
             .navigationBarHidden(true)
             .hideSystemTabBar()
             .sheet(isPresented: $showUpdates) { UpdatesView() }
+            .fullScreenCover(isPresented: $showWireless) { WirelessTransferView() }
             .sheet(isPresented: $urlPrompt) {
                 DownloadURLSheet(urlText: $urlText) { url in
                     Task { await state.download(url, name: url.lastPathComponent) }
@@ -81,6 +85,8 @@ struct LibraryView: View {
             Menu {
                 Button { beginImport() } label: { Label(L("Import from Files"), systemImage: "folder") }
                 Button { urlPrompt = true } label: { Label(L("Download from URL"), systemImage: "link") }
+                Button { showWireless = true } label: { Label(L("Wireless transfer"), systemImage: "wifi") }
+                    .accessibilityIdentifier("library.wireless")
             } label: { AddPageIcon() }
             .accessibilityLabel(L("Add"))
             .accessibilityIdentifier("library.add")

@@ -195,8 +195,17 @@ final class AppState: ObservableObject {
         catch { show(LF("Could not import this IPA. %@", error.localizedDescription)) }
     }
 
+    /// Throwing import path for LAN uploads, so the phone and browser only report
+    /// success after the library index has actually been committed.
+    func importTransferredIPA(_ url: URL, name: String) async throws {
+        let task = DownloadTask(name: name, importing: true)
+        downloads.append(task)
+        defer { downloads.removeAll { $0.id == task.id } }
+        try await unpack(url, source: "wireless", taskID: task.id, validateDownload: true)
+    }
+
     func unpack(_ url: URL, source: String, taskID: UUID, repo: RepoApp? = nil,
-                        confirmedID: UUID? = nil) async throws {
+                        confirmedID: UUID? = nil, validateDownload: Bool = false) async throws {
         let id = UUID()
         let dest = Paths.library.appendingPathComponent(id.uuidString, isDirectory: true)
         do {
@@ -208,7 +217,7 @@ final class AppState: ObservableObject {
                         if value == 1 || value - self.downloads[i].progress >= 0.01 { self.downloads[i].progress = value }
                     }
                 }
-                return try AppState.describe(dir: dest, id: id, source: source, validateDownload: repo != nil)
+                return try AppState.describe(dir: dest, id: id, source: source, validateDownload: repo != nil || validateDownload)
             }.value
 
             app.repoID = repo?.sourceID
