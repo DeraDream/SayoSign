@@ -22,6 +22,7 @@ echo "zip ok"
 cc -O2 -I"$ROOT/core/include" -I"$ROOT/core/src" "$ROOT/tests/resource_test.c" "$ROOT/build/libsayocore.a" -lcrypto -lz -llzma -o resource_test
 python3 "$ROOT/tests/resource_check.py" "$BIN"
 python3 "$ROOT/tests/macho_stream_check.py" "$BIN"
+python3 "$ROOT/tests/permissions_check.py" "$BIN"
 mkdir -p deb/data/Library/MobileSubstrate/DynamicLibraries
 cp "$BIN" deb/data/Library/MobileSubstrate/DynamicLibraries/Test.dylib
 (cd deb/data && tar cf ../data.tar .)

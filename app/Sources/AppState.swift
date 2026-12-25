@@ -706,6 +706,7 @@ final class AppState: ObservableObject {
 
     func performSign(app: LibraryApp, cert c: StoredCertificate, options: SayoCore.SignOptions, tweaks: [URL],
                      configuration: SigningConfiguration = SigningConfiguration(), draft: PackageDraft = PackageDraft(),
+                     confirmSigningRisk: (@MainActor (String) async -> Bool)? = nil,
                      onPacking: @escaping @MainActor (Int, PackingAnalysis?) -> Void = { _, _ in },
                      progress: @escaping @MainActor (Double, String) -> Void) async throws -> SignedApp {
         guard processing.insert(app.id).inserted else { throw SayoError(L("File is in use")) }
@@ -790,6 +791,18 @@ final class AppState: ObservableObject {
                     o.iconPNG = nil
                 }
                 var temp: [URL] = []
+                // Freeze user assets in the isolated work copy before presenting
+                // confirmation. No saved confirmation token is ever reused.
+                if let extra = o.entitlements {
+                    let content = try Data(contentsOf: extra)
+                    if let expected = configuration.entitlementsContent, expected != content {
+                        throw SayoError(L("Saved entitlements content changed. Import it again before signing."))
+                    }
+                    let frozen = workRoot.appendingPathComponent("extra-entitlements.plist")
+                    try content.write(to: frozen, options: .atomic)
+                    o.entitlements = frozen
+                    temp.append(frozen)
+                }
                 for t in tweaks {
                     if t.pathExtension.lowercased() == "deb" {
                         let d = workRoot.appendingPathComponent("deb-\(UUID().uuidString)")
@@ -812,7 +825,34 @@ final class AppState: ObservableObject {
                     }
                 }
                 await progress(0.16, "prepare")
-                try SayoCore.signApp(app: appCopy, profile: profileData, identity: ident, options: o) { f, s in
+                let staged: [ExtensionSigning.Item]
+                do {
+                    staged = try o.extensions.prepare(app: appCopy, requested: o.bundleID, profile: profileData,
+                                                      certificate: ident.certificate)
+                } catch { throw ExtensionSigning.Failure(reason: error.localizedDescription) }
+                guard let actual = NSDictionary(contentsOf: appCopy.appendingPathComponent("Info.plist"))?["CFBundleIdentifier"] as? String,
+                      ExtensionSigning.hostID(original: actual, requested: o.bundleID, profile: pd) == host else {
+                    throw SayoError(L("The signing plan changed. Review the Bundle ID and sign again."))
+                }
+                let signedAppID: String
+                if pd.isWildcard {
+                    let prefix = pd.appID.split(separator: ".", maxSplits: 1).first.map(String.init) ?? pd.teamID
+                    signedAppID = prefix + "." + host
+                } else { signedAppID = pd.appID }
+                let risk = SigningIdentityRisk(bundleID: host, applicationID: signedAppID, authorizedID: pd.appID)
+                let shared = staged.filter(\.sharesHostIdentity)
+                if risk.mismatches || !shared.isEmpty {
+                    var message = risk.message
+                    if !shared.isEmpty {
+                        message += "\n\n" + L("Safari extension compatibility: the following extensions use the host's fixed App ID with distinct Bundle IDs. Installation and identity-dependent capabilities are not guaranteed.")
+                        for item in shared { message += "\n\(item.finalID) → \(signedAppID)" }
+                    }
+                    guard let confirm = confirmSigningRisk, await confirm(message) else {
+                        throw SayoError(L("Signing cancelled. Identity compatibility requires explicit confirmation."))
+                    }
+                }
+                try SayoCore.signApp(app: appCopy, profile: profileData, identity: ident, options: o,
+                                     preparedExtensions: staged, identityRiskConfirmed: risk.mismatches) { f, s in
                     Task { @MainActor in progress(f * 0.92, s) }
                 }
                 await progress(0.93, "zip")

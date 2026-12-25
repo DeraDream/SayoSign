@@ -43,6 +43,7 @@ static void usage(void) {
             "               [-e extra.entitlements] [-g group.com.example]...\n"
             "               [-l tweak.dylib|tweak.deb|X.framework]... [-H Hook.framework]\n"
             "               [-z level] [-x remove plugins] [-w remove watch] [-f file sharing]\n"
+            "               [-Y explicitly accept mismatched Bundle ID/App ID risks]\n"
             "  sayosign info -k cert.p12 -p password\n"
             "  sayosign ocsp -k cert.p12 -p password\n"
             "  sayosign unzip in.zip outdir | zip dir out.zip | deb in.deb outdir | zstd in.zst out\n");
@@ -120,7 +121,7 @@ int main(int argc, char **argv) {
     size_t ntmp = 0;
     int opt;
     optind = 2;
-    while ((opt = getopt(argc, argv, "k:p:m:i:o:b:n:v:s:c:e:g:l:H:z:xwf")) != -1) {
+    while ((opt = getopt(argc, argv, "k:p:m:i:o:b:n:v:s:c:e:g:l:H:z:xwfY")) != -1) {
         switch (opt) {
         case 'k': p12 = optarg; break;
         case 'p': pass = optarg; break;
@@ -142,6 +143,10 @@ int main(int argc, char **argv) {
         case 'x': o.remove_plugins = 1; break;
         case 'w': o.remove_watch = 1; break;
         case 'f': o.file_sharing = 1; break;
+        case 'Y':
+            o.confirm_identity_mismatch = 1;
+            fprintf(stderr, "Explicit identity compatibility consent: installation, Universal Links, push notifications and keychain access may fail.\n");
+            break;
         case 'l': {
             size_t l = strlen(optarg);
             if (l > 4 && !strcmp(optarg + l - 4, ".deb")) {

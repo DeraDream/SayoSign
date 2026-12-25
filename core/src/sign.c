@@ -33,7 +33,6 @@ static const char *SUBSTRATE_PATHS[] = {
 
 typedef struct {
     pl_node *root_ents;
-    pl_node *extra_ents;
     const char *team;
     const sayo_identity *id;
     sayo_progress_fn progress;
@@ -200,28 +199,25 @@ static int authorize_app_group(const pl_node *profile_ents, const char *group, c
     return 0;
 }
 
-static void merge_extra_entitlements(pl_node *dst, const pl_node *extra, bool include_app_groups) {
-    if (!dst || dst->type != PL_DICT || !extra || extra->type != PL_DICT) return;
-    for (size_t i = 0; i < extra->count; i++) {
-        pl_node *it = extra->items[i];
-        if (!it || !it->key) continue;
-        // An additional entitlement file must not substitute a different
-        // identity for the one authorized by the embedded profile.
-        if (!strcmp(it->key, "application-identifier") || !strcmp(it->key, "com.apple.developer.team-identifier")) continue;
-        if (!include_app_groups && !strcmp(it->key, APP_GROUPS_KEY)) continue;
-        pl_set(dst, it->key, pl_clone(it));
-    }
-}
-
 /// Builds the App Groups array for the main application. The profile is the
 /// only source of authorization: values from the extra entitlements file and
 /// manual selections are accepted only when the profile lists them too.
-static int build_root_app_groups(pl_node *ents, const pl_node *profile_ents, const pl_node *extra,
+static int build_root_app_groups(pl_node *ents, const pl_node *profile_ents, const pl_node *original, const pl_node *extra,
                                  const char **requested, size_t count, int manage) {
     pl_node *final = pl_new(PL_ARRAY);
     if (!final) { sayo_set_error("out of memory"); return -1; }
     int rc = 0;
     if (!manage) {
+        /* Explicit extra groups override original requests; manual selection
+         * remains the existing opt-in replacement policy. */
+        pl_node *old_groups = pl_get(original, APP_GROUPS_KEY);
+        if (!pl_get(extra, APP_GROUPS_KEY) && old_groups) {
+            if (validate_group_array(old_groups, "the original application")) rc = -1;
+            for (size_t i = 0; i < old_groups->count && !rc; i++) {
+                rc = authorize_app_group(profile_ents, old_groups->items[i]->str, "the main application");
+                if (!rc) rc = app_group_append_unique(final, old_groups->items[i]->str);
+            }
+        }
         pl_node *profile_groups = pl_get(profile_ents, APP_GROUPS_KEY);
         if (validate_group_array(profile_groups, "the main application")) rc = -1;
         if (!rc && profile_groups) {
@@ -377,7 +373,11 @@ static pl_node *load_nested_profile_ents(sctx *c, const char *dir, const char *b
         sayo_set_error("out of memory");
         return NULL;
     }
-    if (!preserve) merge_extra_entitlements(base, c->extra_ents, false);
+    /* Host extra entitlements never belong to embedded bundles. A profile
+     * wildcard is an authorization scope, not an Associated Domains request. */
+    pl_node *domains = pl_get(base, "com.apple.developer.associated-domains");
+    if (domains && domains->type == PL_STRING && !strcmp(domains->str, "*"))
+        pl_remove(base, "com.apple.developer.associated-domains");
     if (shared_appid) {
         /* Both use the same profile. Respect groups deselected by the user,
          * without copying any extra host entitlements into the extension. */
@@ -437,9 +437,20 @@ static pl_node *bundle_ents(sctx *c, const char *dir, const char *bundle_id, boo
     if (kag && kag->type == PL_ARRAY) {
         for (size_t i = 0; i < kag->count; i++) {
             pl_node *it = kag->items[i];
-            if (it->type == PL_STRING && ends_with(it->str, ".*")) {
+            if (it->type == PL_STRING && (ends_with(it->str, ".*") || !strcmp(it->str, "*"))) {
+                size_t prefix = strlen(it->str) - 1;
+                char group[1024];
+                /* Legacy App ID prefixes can differ from keychain grants.
+                 * Keep the existing shared fixed identity when authorized;
+                 * otherwise expand inside the profile's keychain scope. */
+                int n = !strncmp(appid, it->str, prefix)
+                    ? snprintf(group, sizeof group, "%s", appid)
+                    : snprintf(group, sizeof group, "%.*s%s", (int)prefix, it->str, bundle_id);
+                if (n < 0 || (size_t)n >= sizeof group) {
+                    pl_free(base); sayo_set_error("keychain group identifier too long"); return NULL;
+                }
                 free(it->str);
-                it->str = strdup(appid);
+                it->str = strdup(group);
             }
         }
     }
@@ -765,21 +776,32 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
         }
     }
 
-    pl_node *root_ents = pl_clone(profile_ents);
-    if (!root_ents) {
-        pl_free(profile_ents);
-        pl_free(extra);
-        sayo_set_error("out of memory");
-        return -1;
+    char original_ip[4096], original_exe[4096];
+    path_join(original_ip, sizeof original_ip, app, "Info.plist");
+    pl_node *original_info = pl_parse_file(original_ip);
+    const char *original_name = pl_get_str(original_info, "CFBundleExecutable");
+    if (!original_name || !*original_name || strchr(original_name, '/') || !strcmp(original_name, "..")) {
+        pl_free(original_info); pl_free(profile_ents); pl_free(extra);
+        sayo_set_error("invalid main executable"); return -1;
     }
-    merge_extra_entitlements(root_ents, extra, true);
-    if (build_root_app_groups(root_ents, profile_ents, extra,
+    path_join(original_exe, sizeof original_exe, app, original_name);
+    pl_free(original_info);
+    pl_node *original = NULL;
+    if (macho_read_entitlements(original_exe, &original)) {
+        pl_free(profile_ents); pl_free(extra); return -1;
+    }
+    if (!original && !extra && progress)
+        progress(pctx, 0.19, "No original entitlements: provide extra configuration for capabilities such as Associated Domains.");
+    pl_node *root_ents = permissions_merge(profile_ents, original, extra);
+    if (!root_ents || build_root_app_groups(root_ents, profile_ents, original, extra,
                               o->app_groups, o->app_group_count, o->manage_app_groups)) {
+        pl_free(original);
         pl_free(profile_ents);
         pl_free(root_ents);
         pl_free(extra);
         return -1;
     }
+    pl_free(original);
     pl_free(profile_ents);
 
     const char *appid = pl_get_str(root_ents, "application-identifier");
@@ -818,6 +840,10 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
             memmove(new_bid + pl, new_bid, len + 1);
             memcpy(new_bid, prof_bid, pl);
         }
+    }
+    if (!wildcard && *prof_bid && strcmp(new_bid, prof_bid) && !o->confirm_identity_mismatch) {
+        sayo_set_error("Identity confirmation required: CFBundleIdentifier=%s; application-identifier=%s; profile App ID=%s. Installation, Universal Links, push notifications and keychain access may fail.", new_bid, appid ? appid : "", appid ? appid : "");
+        pl_free(info); pl_free(root_ents); pl_free(extra); return -1;
     }
     pl_set(info, "CFBundleIdentifier", pl_new_str(new_bid));
     if (o->display_name && *o->display_name) {
@@ -868,7 +894,7 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     if (copy_provision(app, provision, provision_len, true, preserve_plugins)) {
         pl_free(root_ents); pl_free(extra); return -1;
     }
-    sctx c = { root_ents, extra, team, id, progress, pctx, 0, count_macho(app), preserve_plugins,
+    sctx c = { root_ents, team, id, progress, pctx, 0, count_macho(app), preserve_plugins,
                o->shared_safari_id, new_bid, provision, provision_len };
     if (progress) progress(pctx, 0.3, "sign");
     int rc = sign_bundle(&c, app, true, true);

@@ -85,6 +85,9 @@ void sl_free(strlist *l);
 void sl_sort(strlist *l);
 int list_tree(const char *root, const char *rel, strlist *out, bool include_dirs);
 
+/* NULL output means no original entitlement payload; malformed input fails. */
+int macho_read_entitlements(const char *path, pl_node **out);
+pl_node *permissions_merge(const pl_node *profile, const pl_node *original, const pl_node *extra);
 bool macho_is(const uint8_t *p, size_t n);
 int macho_sign(const char *path, const char *ident, const char *team_id,
                const uint8_t *ent_xml, size_t ent_xml_len,

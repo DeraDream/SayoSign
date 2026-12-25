@@ -468,8 +468,13 @@ static int sign_slice(slice *s, const char *ident, const char *team,
     }
     uint32_t dataoff;
     if (m.codesig) {
-        dataoff = le32(m.codesig + 8);
-        if (dataoff < le_off || dataoff > file_size) { sayo_set_error("invalid signature offset"); return -1; }
+        if (!le32(m.codesig + 12)) {
+            /* Stripped IPAs may retain an empty signature load command. */
+            dataoff = (uint32_t)((le_off + le_size + 15) & ~(uint64_t)15);
+        } else {
+            dataoff = le32(m.codesig + 8);
+            if (dataoff < le_off || dataoff > file_size) { sayo_set_error("invalid signature offset"); return -1; }
+        }
     } else {
         cmdlist l;
         cl_read(d, &m, &l);

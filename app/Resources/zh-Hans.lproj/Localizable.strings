@@ -1,5 +1,21 @@
 /* SayoSign — curated localization. Format specifiers (%@, %d) must stay intact. */
 
+"Profile App ID" = "描述文件授权的 App ID";
+"Confirm signing identity risk" = "确认签名身份风险";
+"Sign with compatibility mode" = "确认风险并使用兼容模式签名";
+"Compatibility mode may allow side-by-side installation, but installation can fail and Universal Links, push notifications or keychain access may not work." = "兼容模式可用于尝试并行安装，但可能无法安装，Universal Links、推送或钥匙串访问也可能不可用。";
+"Safari extension compatibility: the following extensions use the host's fixed App ID with distinct Bundle IDs. Installation and identity-dependent capabilities are not guaranteed." = "Safari 扩展兼容流程：以下扩展使用主应用的固定 App ID，但保留不同的 Bundle ID。不能保证安装成功或依赖身份的能力正常。";
+"Changing the Bundle ID can affect updates, existing app data and identity-dependent capabilities." = "修改 Bundle ID 可能影响覆盖更新、现有应用数据及依赖应用身份的能力。";
+"No original entitlements were found. Provide extra entitlements for capabilities such as Associated Domains; domains will not be guessed." = "未找到原签名权限。Associated Domains 等能力需要额外提供权限配置；不会自动猜测域名。";
+"Saved entitlements content changed. Import it again before signing." = "已保存的额外权限文件内容发生变化，请重新导入后再签名。";
+"Invalid extra entitlements" = "额外权限文件无效";
+"The signing plan changed. Review the Bundle ID and sign again." = "签名计划已变化，请检查 Bundle ID 后重新签名。";
+"Signing cancelled. Identity compatibility requires explicit confirmation." = "已取消签名。身份兼容模式必须明确确认风险。";
+"Restored signing settings. All permissions and profile authorizations will be checked again." = "已恢复此应用的签名配置。所有权限及描述文件授权仍会重新校验。";
+"The saved profile has changed. Review the signing plan." = "已保存的描述文件发生变化，请检查签名计划。";
+"Restore defaults" = "恢复默认";
+"Delete this app's signing configuration" = "删除此应用的签名配置";
+
 "%@ is signed" = "%@ 已签名";
 "%d days left" = "剩余 %d 天";
 "%d tweaks" = "%d 个插件";

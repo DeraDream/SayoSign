@@ -10,12 +10,18 @@ struct SignView: View {
     @State private var name = ""
     @State private var bundleID = ""
     @State private var keepOwnID = true
+    @State private var keepIDExplicit = false
+    @State private var restoreFailure: String?
+    @State private var permissionWarning: String?
+    @State private var riskMessage: String?
+    @State private var riskReply: CheckedContinuation<Bool, Never>?
     @State private var version = ""
     @State private var minIOS = ""
     @State private var iconURL: URL?
     @State private var iconImage: UIImage?
     @State private var tweaks: [URL] = []
     @State private var entitlements: URL?
+    @State private var entitlementsContent: Data?
     @State private var appGroups = AppGroupsModel(authorized: [])
     @State private var appGroupsManaged = false
     @State private var originalGroups: [String] = []
@@ -77,7 +83,7 @@ struct SignView: View {
     }
 
     private var canSign: Bool {
-        !signing && exporting == nil && preview != nil && (exportOnly || (cert != nil && !app.encrypted && !appGroups.hasUnauthorized))
+        !signing && exporting == nil && preview != nil && restoreFailure == nil && (exportOnly || (cert != nil && !app.encrypted && !appGroups.hasUnauthorized))
     }
 
     private var showSigningExperience: Bool {
@@ -94,6 +100,8 @@ struct SignView: View {
                         detailsSection
                         packagingPanel
                         advancedPanel
+                        if let warning = permissionWarning { BannerView(kind: .warning, text: warning) }
+                        if let failure = restoreFailure { BannerView(kind: .error, text: failure) }
                         if let e = error { BannerView(kind: .error, text: e) }
                     }
                     .padding(.horizontal, Theme.Space.screen)
@@ -153,6 +161,12 @@ struct SignView: View {
             }
             .sheet(isPresented: $checks) { preflight }
             .onAppear { initialize() }
+            .onChange(of: cert?.profile.appID) { _ in updateDefaultBundleChoice() }
+            .onDisappear { answerRisk(false) }
+            .alert(L("Confirm signing identity risk"), isPresented: Binding(get: { riskMessage != nil }, set: { _ in })) {
+                Button(L("Cancel"), role: .cancel) { answerRisk(false) }
+                Button(L("Sign with compatibility mode"), role: .destructive) { answerRisk(true) }
+            } message: { Text(riskMessage ?? "") }
             .alert(L("Signing settings"), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
                 Button(L("OK")) { notice = nil }
             } message: { Text(notice ?? "") }
@@ -284,6 +298,7 @@ struct SignView: View {
                         ForEach(state.certificates) { c in
                             Button {
                                 certID = c.id
+                                updateDefaultBundleChoice()
                                 reloadAppGroups()
                                 Haptics.selection()
                             } label: {
@@ -338,6 +353,12 @@ struct SignView: View {
 
     private var detailsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !exportOnly, let c = cert, !c.fromAppleID {
+                let final = ExtensionSigning.hostID(original: app.bundleID, requested: requestedBundle, profile: c.profile)
+                if final != app.bundleID {
+                    BannerView(kind: .warning, text: "\(app.bundleID) → \(final)\n" + L("Changing the Bundle ID can affect updates, existing app data and identity-dependent capabilities."))
+                }
+            }
             if let fb = explicitBundle, keepOwnID, requestedBundle != fb {
                 Button { withAnimation { advanced = true } } label: {
                     Label(LF("This profile only allows %@.", fb) + " · " + L("Advanced settings"), systemImage: "exclamationmark.triangle.fill")
@@ -387,7 +408,8 @@ struct SignView: View {
             if advanced {
                 SettingsPanel {
                     if explicitBundle != nil {
-                        ToggleRow(title: L("Keep the app's own bundle ID"), symbol: "number.square.fill", isOn: $keepOwnID)
+                        ToggleRow(title: L("Keep the app's own bundle ID"), symbol: "number.square.fill",
+                                  isOn: Binding(get: { keepOwnID }, set: { keepOwnID = $0; keepIDExplicit = true }))
                         DividerSoft()
                     }
                     ToggleRow(title: L("Export without signing"), symbol: "square.and.arrow.up", isOn: $exportOnly)
@@ -823,8 +845,14 @@ struct SignView: View {
                 savedPlugins = savedTweaks()
             } catch { notice = error.localizedDescription }
         case .entitlements:
-            do { entitlements = try SigningAssets.store(u) }
-            catch { notice = error.localizedDescription }
+            do {
+                let data = try Data(contentsOf: u)
+                guard (try PropertyListSerialization.propertyList(from: data, format: nil)) is [String: Any] else {
+                    throw SayoError(L("Invalid extra entitlements"))
+                }
+                let saved = try SigningAssets.store(u)
+                entitlements = saved; entitlementsContent = data
+            } catch { notice = error.localizedDescription }
         case .none:
             break
         }
@@ -849,7 +877,7 @@ struct SignView: View {
     }
 
     func sign() async {
-        guard !signing, !exportOnly, exporting == nil else { return }
+        guard !signing, !exportOnly, exporting == nil, restoreFailure == nil else { return }
         let config = snapshot
         guard preview != nil else { notice = L("Invalid IPA filename"); return }
         guard let c = cert else { error = L("Choose a certificate"); return }
@@ -885,7 +913,12 @@ struct SignView: View {
         opts.container = inside
         do {
             let result = try await state.performSign(app: app, cert: c, options: opts, tweaks: tweaks, configuration: config, draft: package,
-                                                     onPacking: { level, analysis in
+                                                     confirmSigningRisk: { message in
+                await withCheckedContinuation { reply in
+                    riskMessage = message
+                    riskReply = reply
+                }
+            }, onPacking: { level, analysis in
                 self.report.packing(level: level, analysis: analysis)
             }) { f, s in
                 guard self.report.id == session, self.report.elapsed == nil, f >= self.progress else { return }
@@ -900,7 +933,9 @@ struct SignView: View {
             done = result
             state.show(LF("%@ is signed", result.name))
             Haptics.success()
-            do { try store.remember(app, config: config) }
+            var saved = config
+            saved.finalBundleID = result.bundleID
+            do { try store.remember(app, config: saved) }
             catch { state.show(error.localizedDescription) }
             if config.install && !inside { await install(result) }
         } catch let caught {
@@ -956,6 +991,8 @@ private extension SignView {
         c.keepOwnID = keepOwnID; c.icon = iconURL.map(SigningAssets.key)
         c.certificate = cert?.id; c.plugins = tweaks.map(SigningAssets.key)
         c.entitlements = entitlements.map(SigningAssets.key)
+        c.entitlementsContent = entitlementsContent
+        c.profileContent = cert.flatMap { $0.fromAppleID ? nil : (try? Data(contentsOf: $0.profileURL)) }
         c.groups = appGroupsManaged ? appGroups.requested : nil
         c.extensionMode = extensionMode
         c.extensionProfiles = extensionMode == .preserve && !extensionProfiles.isEmpty ? extensionProfiles : nil
@@ -975,8 +1012,13 @@ private extension SignView {
         guard !initialized else { return }
         initialized = true
         savedPlugins = savedTweaks()
-        apply(defaults)
+        apply(defaults, restored: false)
         if store.historyMode == 1, let last = history.first { apply(last.config) }
+        do {
+            if try SayoCore.originalEntitlements(app: state.appURL(app)) == nil {
+                permissionWarning = L("No original entitlements were found. Provide extra entitlements for capabilities such as Associated Domains; domains will not be guessed.")
+            }
+        } catch { permissionWarning = error.localizedDescription }
     }
 
     func selectPlugin(_ url: URL) {
@@ -989,7 +1031,7 @@ private extension SignView {
         case .all:
             package = PackageDraft(); exportOnly = false
             certID = nil
-            apply(defaults)
+            apply(defaults, restored: false)
         case .basic:
             name = ""; bundleID = ""; version = ""
             iconURL = nil; iconImage = nil
@@ -1003,11 +1045,23 @@ private extension SignView {
             extensionMode = defaults.effectiveExtensionMode; extensionProfiles = [:]
         case .options:
             packing.build = ""; minIOS = ""; removeWatch = defaults.removeWatch
-            removeSchemes = false; fileSharing = false; inside = false; entitlements = nil
+            removeSchemes = false; fileSharing = false; inside = false; entitlements = nil; entitlementsContent = nil
         }
     }
 
-    func apply(_ c: SigningConfiguration) {
+    func updateDefaultBundleChoice() {
+        guard !keepIDExplicit else { return }
+        guard let c = cert, !c.fromAppleID else { keepOwnID = true; return }
+        keepOwnID = SigningBundlePolicy.keepOriginal(original: app.bundleID, pattern: c.profile.bundleID)
+    }
+
+    func answerRisk(_ accepted: Bool) {
+        let reply = riskReply
+        riskReply = nil; riskMessage = nil
+        reply?.resume(returning: accepted)
+    }
+
+    func apply(_ c: SigningConfiguration, restored: Bool = true) {
         do {
             if let id = c.certificate {
                 guard let saved = state.certificates.first(where: { $0.id == id }),
@@ -1017,11 +1071,28 @@ private extension SignView {
             }
             let files = try c.plugins.map(SigningAssets.resolve)
             let perms = try c.entitlements.map(SigningAssets.resolve)
+            if let url = perms {
+                let data = try Data(contentsOf: url)
+                if let expected = c.entitlementsContent, expected != data {
+                    throw SayoError(L("Saved entitlements content changed. Import it again before signing."))
+                }
+                guard (try PropertyListSerialization.propertyList(from: data, format: nil)) is [String: Any] else {
+                    throw SayoError(L("Invalid extra entitlements"))
+                }
+            }
+            var profileChanged = false
+            if let id = c.certificate, let saved = state.certificates.first(where: { $0.id == id }), !saved.fromAppleID {
+                let data = try Data(contentsOf: saved.profileURL)
+                profileChanged = c.profileContent.map { $0 != data } ?? false
+                guard ExtensionSigning.Profile(data) != nil else { throw SayoError(L("Invalid provisioning profile")) }
+            }
             let icon = try c.icon.map(SigningAssets.resolve)
             let image = icon.flatMap { UIImage(contentsOfFile: $0.path) }
             if icon != nil && image == nil { throw SayoError(L("Invalid icon")) }
             if let id = c.certificate { certID = id }
             name = c.name; bundleID = c.bundleID; keepOwnID = c.keepOwnID
+            keepIDExplicit = restored
+            updateDefaultBundleChoice()
             version = c.version; minIOS = c.minIOS; packing.build = c.build
             iconURL = icon; iconImage = image; packing.filename = c.filename
             packing.naming = c.naming; packing.compression = c.compression; packing.install = c.install
@@ -1030,6 +1101,7 @@ private extension SignView {
             removeWatch = c.removeWatch
             removeSchemes = c.removeSchemes; fileSharing = c.fileSharing; inside = c.inside
             tweaks = files; entitlements = perms
+            entitlementsContent = try perms.map { try Data(contentsOf: $0) }
             reloadAppGroups()
             if let groups = c.groups {
                 appGroupsManaged = true
@@ -1040,8 +1112,25 @@ private extension SignView {
                     notice = L("Remove unauthorized App Groups before signing.")
                 }
             }
+            restoreFailure = nil
             error = nil
-        } catch { notice = error.localizedDescription }
+            if restored {
+                let final = cert.map { ExtensionSigning.hostID(original: app.bundleID, requested: requestedBundle, profile: $0.profile) } ?? app.bundleID
+                var summary = [
+                    L("Restored signing settings. All permissions and profile authorizations will be checked again."),
+                    "\(app.bundleID) → \(final)",
+                    cert?.nickname ?? L("Choose a certificate"),
+                    L("Profile") + ": " + (cert?.profile.name ?? L("None")),
+                    L("Keep the app's own bundle ID") + ": " + (keepOwnID ? "✓" : "—"),
+                    L("Extra entitlements") + ": " + (perms?.lastPathComponent ?? L("None"))
+                ]
+                if profileChanged { summary.append(L("The saved profile has changed. Review the signing plan.")) }
+                notice = summary.joined(separator: "\n")
+            }
+        } catch {
+            restoreFailure = error.localizedDescription
+            notice = error.localizedDescription
+        }
     }
 
     var history: [SigningRecord] {
@@ -1055,11 +1144,16 @@ private extension SignView {
                 Text(L("Restore automatically")).tag(1)
                 Text(L("Do not record")).tag(2)
             }
+            Button(L("Restore defaults")) { resetDraft(.all) }
             if !history.isEmpty {
+                Button(L("Delete this app's signing configuration"), role: .destructive) {
+                    do { try store.removeApp(app.bundleID); resetDraft(.all) }
+                    catch { notice = error.localizedDescription }
+                }
                 Divider()
                 ForEach(history) { record in
                     Button { apply(record.config) } label: {
-                        Text(record.config.bundleID.isEmpty ? app.bundleID : record.config.bundleID)
+                        Text(record.config.finalBundleID ?? (record.config.bundleID.isEmpty ? app.bundleID : record.config.bundleID))
                         Text(record.modified.formatted())
                     }
                 }

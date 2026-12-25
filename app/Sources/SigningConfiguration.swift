@@ -12,6 +12,10 @@ struct SigningConfiguration: Codable, Equatable {
     var certificate: UUID?
     var plugins: [String] = []
     var entitlements: String?
+    // Content snapshot verifies the persistent asset; old records migrate on save.
+    var entitlementsContent: Data?
+    var profileContent: Data?
+    var finalBundleID: String?
     var groups: [String]?
     var removePlugins = false, removeWatch = true, removeSchemes = false
     // Older history records and the global removal preference only supply removePlugins.
@@ -63,6 +67,30 @@ struct SigningConfiguration: Codable, Equatable {
     }
 }
 
+/// Explicit profiles use their ID by default; only a user's explicit choice
+/// (including a restored choice) enables the side-by-side compatibility path.
+enum SigningBundlePolicy {
+    static func keepOriginal(original: String, pattern: String) -> Bool {
+        pattern == original || pattern == "*" ||
+            (pattern.hasSuffix(".*") && original.hasPrefix(pattern.dropLast()))
+    }
+}
+
+struct SigningIdentityRisk: Equatable {
+    let bundleID: String
+    let applicationID: String
+    let authorizedID: String
+    var mismatches: Bool {
+        guard let dot = applicationID.firstIndex(of: ".") else { return true }
+        return String(applicationID[applicationID.index(after: dot)...]) != bundleID
+    }
+    var message: String {
+        "CFBundleIdentifier: \(bundleID)\napplication-identifier: \(applicationID)\n" +
+        L("Profile App ID") + ": \(authorizedID)\n\n" +
+        L("Compatibility mode may allow side-by-side installation, but installation can fail and Universal Links, push notifications or keychain access may not work.")
+    }
+}
+
 struct SigningRecord: Codable, Identifiable {
     var id = UUID()
     var name: String
@@ -85,7 +113,7 @@ final class SigningStore: ObservableObject {
     init(root: URL, defaults: UserDefaults = .standard) {
         self.root = root
         self.defaults = defaults
-        historyMode = defaults.integer(forKey: "sign.history")
+        historyMode = defaults.object(forKey: "sign.history") == nil ? 1 : defaults.integer(forKey: "sign.history")
         do {
             for file in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
                 where file.pathExtension == "json" {
@@ -105,12 +133,24 @@ final class SigningStore: ObservableObject {
 
     func remember(_ app: LibraryApp, config: SigningConfiguration) throws {
         guard historyMode != 2, !app.bundleID.isEmpty else { return }
-        let previous = history.first { $0.originalID == app.bundleID && $0.config.bundleID == config.bundleID }
+        let previous = history.first { $0.originalID == app.bundleID }
+        var saved = config
+        if let key = saved.entitlements {
+            let content = try Data(contentsOf: SigningAssets.resolve(key))
+            if let expected = saved.entitlementsContent, expected != content {
+                throw SayoError(L("Saved entitlements content changed. Import it again before signing."))
+            }
+            saved.entitlementsContent = content
+        }
         let record = SigningRecord(id: previous?.id ?? UUID(), name: app.name, originalID: app.bundleID,
-                                   version: app.version, config: config)
+                                   version: app.version, config: saved)
         try JSONEncoder().encode(record).write(to: file(record.id), options: .atomic)
         history.removeAll { $0.id == record.id }
         history.insert(record, at: 0)
+    }
+
+    func removeApp(_ originalID: String) throws {
+        for record in history.filter({ $0.originalID == originalID }) { try remove(record.id) }
     }
 
     func remove(_ id: UUID) throws {

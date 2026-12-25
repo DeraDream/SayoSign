@@ -71,6 +71,9 @@ typedef struct {
     /* Final bundle ID of the Safari web extension staged with the exact
      * host profile. NULL keeps independent profile matching for all bundles. */
     const char *shared_safari_id;
+    /* Per-invocation explicit consent after reviewing the final identity pair.
+     * Never persist this approval in signing history. */
+    int confirm_identity_mismatch;
 } sayo_sign_options;
 
 typedef void (*sayo_progress_fn)(void *ctx, double fraction, const char *stage);
@@ -94,6 +97,8 @@ int sayo_extract_deb(const char *deb_path, const char *dest_dir);
 int sayo_collect_tweak_dylibs(const char *root, char ***out_paths, size_t *out_count);
 void sayo_free_paths(char **paths, size_t count);
 
+/* 0: dictionary returned; 1: no entitlement payload; -1: malformed or unreadable. */
+int sayo_macho_entitlements_xml(const char *path, sayo_buf *xml);
 int sayo_provision_entitlements_xml(const uint8_t *provision, size_t len, sayo_buf *xml);
 int sayo_provision_plist_xml(const uint8_t *provision, size_t len, sayo_buf *xml);
 

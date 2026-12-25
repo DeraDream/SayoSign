@@ -7,7 +7,7 @@ import Security
 private enum AppGroupFixture {
     static let team = "TESTTEAM01"
 
-    static func profile(appID: String, groups: [String]?, cert: Data, name: String = "App Groups Test") -> Data {
+    static func profile(appID: String, groups: [String]?, cert: Data, name: String = "App Groups Test", capabilities: [String: Any] = [:]) -> Data {
         var entitlements: [String: Any] = [
             "application-identifier": appID,
             "com.apple.developer.team-identifier": team,
@@ -17,6 +17,7 @@ private enum AppGroupFixture {
         if let groups {
             entitlements["com.apple.security.application-groups"] = groups
         }
+        entitlements.merge(capabilities) { _, supplied in supplied }
         let plist: [String: Any] = [
             "Name": name,
             "TeamName": "SayoSign Test Team",
@@ -267,7 +268,8 @@ final class AppGroupSigningTests: XCTestCase {
         let ext = AppGroupFixture.profile(appID: "TESTTEAM01.\(hostID).widget", groups: ["group.widget"], cert: identity.certificate)
         for mode in [AppExtensionMode.automatic, .remove, .preserve] {
             let pattern = mode == .remove ? "*" : hostID
-            let main = AppGroupFixture.profile(appID: "TESTTEAM01.\(pattern)", groups: nil, cert: identity.certificate)
+            let main = AppGroupFixture.profile(appID: "TESTTEAM01.\(pattern)", groups: nil, cert: identity.certificate,
+                                               capabilities: ["host-only": true])
             let app = try AppGroupFixture.makeApp(mainProfile: main, extensionProfile: ext)
             defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent().deletingLastPathComponent()) }
             var options = SayoCore.SignOptions()
@@ -304,7 +306,13 @@ final class AppGroupSigningTests: XCTestCase {
             options.extensions.mode = mode
             options.manageAppGroups = true
             options.appGroups = ["group.allowed"]
-            try SayoCore.signApp(app: app, profile: profile, identity: identity, options: options) { _, _ in }
+            if mode == .automatic {
+                XCTAssertThrowsError(try SayoCore.signApp(app: app, profile: profile, identity: identity, options: options) { _, _ in }) {
+                    XCTAssertTrue($0.localizedDescription.contains("Identity confirmation required"))
+                }
+            }
+            try SayoCore.signApp(app: app, profile: profile, identity: identity, options: options,
+                                 identityRiskConfirmed: mode == .automatic) { _, _ in }
             let item = try XCTUnwrap(ExtensionSigning.scan(app).first)
             XCTAssertTrue(item.safariWebExtension)
             XCTAssertEqual(item.id, options.bundleID + ".widget")
@@ -366,7 +374,8 @@ final class AppGroupSigningTests: XCTestCase {
             XCTAssertThrowsError(try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in })
             XCTAssertEqual(try ExtensionSigning.scan(app).map(\.id), [hostID + ".widget"])
             options.extensions.mode = .automatic
-            try SayoCore.signApp(app: app, profile: main, identity: identity, options: options) { _, _ in }
+            try SayoCore.signApp(app: app, profile: main, identity: identity, options: options,
+                                 identityRiskConfirmed: pattern != hostID) { _, _ in }
             XCTAssertTrue(try ExtensionSigning.scan(app).isEmpty)
         }
     }

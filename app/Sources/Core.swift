@@ -158,6 +158,19 @@ enum SayoCore {
         return Identity(key: k, certificate: der, details: details)
     }
 
+    static func originalEntitlements(app: URL) throws -> [String: Any]? {
+        guard let executable = NSDictionary(contentsOf: app.appendingPathComponent("Info.plist"))?["CFBundleExecutable"] as? String,
+              !executable.isEmpty, !executable.contains("/"), executable != ".." else {
+            throw SayoError(L("This file is not a valid IPA"))
+        }
+        var xml = sayo_buf()
+        let rc = sayo_macho_entitlements_xml(app.appendingPathComponent(executable).path, &xml)
+        defer { sayo_buf_free(&xml) }
+        if rc == 1 { return nil }
+        guard rc == 0, let data = xml.data else { throw SayoError.last("Cannot read original entitlements") }
+        return try PropertyListSerialization.propertyList(from: Data(bytes: data, count: xml.len), format: nil) as? [String: Any]
+    }
+
     static func profilePlist(_ data: Data) -> [String: Any]? {
         var buf = sayo_buf()
         let rc = data.withUnsafeBytes { raw in
@@ -298,11 +311,15 @@ enum SayoCore {
     }
 
     static func signApp(app: URL, profile: Data, identity: Identity, options o: SignOptions,
+                        preparedExtensions: [ExtensionSigning.Item]? = nil, identityRiskConfirmed: Bool = false,
                         progress: @escaping (Double, String) -> Void) throws {
         let preserved: [ExtensionSigning.Item]
         do {
-            preserved = try o.extensions.prepare(app: app, requested: o.bundleID, profile: profile,
-                                                 certificate: identity.certificate)
+            if let staged = preparedExtensions { preserved = staged }
+            else {
+                preserved = try o.extensions.prepare(app: app, requested: o.bundleID, profile: profile,
+                                                     certificate: identity.certificate)
+            }
         } catch {
             throw ExtensionSigning.Failure(reason: error.localizedDescription)
         }
@@ -356,6 +373,7 @@ enum SayoCore {
 
         var opts = sayo_sign_options()
         opts.bundle_id = cstr(o.bundleID)
+        opts.confirm_identity_mismatch = identityRiskConfirmed ? 1 : 0
         opts.display_name = cstr(o.displayName)
         opts.version = cstr(o.version)
         opts.short_version = cstr(o.shortVersion)

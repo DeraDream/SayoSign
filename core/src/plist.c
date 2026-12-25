@@ -92,6 +92,7 @@ int pl_set(pl_node *dict, const char *key, pl_node *val) {
 typedef struct {
     const char *p;
     const char *end;
+    unsigned depth;
 } xr;
 
 static void xr_ws(xr *x) {
@@ -207,14 +208,20 @@ static pl_node *xr_container(xr *x, int dict) {
     char *key = NULL;
     for (;;) {
         if (xr_tag(x, name, sizeof name, &closing, &sc)) { free(key); pl_free(n); return NULL; }
-        if (closing) break;
+        if (closing) {
+            if (strcmp(name, dict ? "dict" : "array") || key) { free(key); pl_free(n); return NULL; }
+            break;
+        }
         if (dict && !strcmp(name, "key")) {
-            free(key);
+            if (key) { free(key); pl_free(n); return NULL; }
             key = sc ? strdup("") : xr_text(x, "key");
             if (!key) { pl_free(n); return NULL; }
             continue;
         }
+        if (dict && (!key || pl_get(n, key))) { free(key); pl_free(n); return NULL; }
+        if (++x->depth > 64) { free(key); pl_free(n); return NULL; }
         pl_node *v = xr_value(x, name, sc);
+        x->depth--;
         if (!v) { free(key); pl_free(n); return NULL; }
         if (dict) {
             v->key = key ? key : strdup("");
@@ -232,7 +239,11 @@ static pl_node *xr_value(xr *x, const char *tag, int sc) {
     if (!strcmp(tag, "true") || !strcmp(tag, "false")) {
         pl_node *n = pl_new(PL_BOOL);
         n->i = tag[0] == 't';
-        if (!sc) { char *t = xr_text(x, tag); free(t); }
+        if (!sc) {
+            char *t = xr_text(x, tag);
+            if (!t || *t) { free(t); pl_free(n); return NULL; }
+            free(t);
+        }
         return n;
     }
     char *t = sc ? strdup("") : xr_text(x, tag);
@@ -248,14 +259,21 @@ static pl_node *xr_value(xr *x, const char *tag, int sc) {
 }
 
 static pl_node *xml_parse(const uint8_t *p, size_t len) {
-    xr x = { (const char *)p, (const char *)p + len };
+    xr x = { (const char *)p, (const char *)p + len, 0 };
     char name[64];
     int closing, sc;
-    for (;;) {
-        if (xr_tag(&x, name, sizeof name, &closing, &sc)) return NULL;
-        if (!strcmp(name, "plist")) continue;
-        return xr_value(&x, name, sc);
+    if (xr_tag(&x, name, sizeof name, &closing, &sc) || closing) return NULL;
+    bool wrapped = !strcmp(name, "plist");
+    if (wrapped && (sc || xr_tag(&x, name, sizeof name, &closing, &sc) || closing)) return NULL;
+    pl_node *root = xr_value(&x, name, sc);
+    if (!root) return NULL;
+    if (wrapped && (xr_tag(&x, name, sizeof name, &closing, &sc) || !closing || strcmp(name, "plist"))) {
+        pl_free(root); return NULL;
     }
+    xr_ws(&x);
+    while (x.p < x.end && !*x.p) x.p++;
+    if (x.p != x.end) { pl_free(root); return NULL; }
+    return root;
 }
 
 typedef struct {
