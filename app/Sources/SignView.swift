@@ -50,6 +50,7 @@ struct SignView: View {
     @ObservedObject private var pluginMetadata = PluginMetadataStore.shared
     @ObservedObject private var pluginSets = PluginSetStore.shared
     @State private var showPluginSetName = false
+    @State private var showPluginPicker = false
     @State private var pluginSetName = ""
     @State private var showPresetName = false
     @State private var presetName = ""
@@ -203,6 +204,9 @@ struct SignView: View {
                             updateReviewPresented = false
                         })
                 }
+            }
+            .sheet(isPresented: $showPluginPicker) {
+                PluginPickerView(files: savedPlugins, initial: tweaks) { chosen in tweaks = chosen }
             }
             .sheet(isPresented: $showPluginSetName) {
                 NavigationView {
@@ -725,64 +729,29 @@ struct SignView: View {
                     .padding(.vertical, 8)
                     DividerSoft()
                 }
-                if !savedPlugins.isEmpty {
-                    Menu {
-                        let packages = Array(Set(savedPlugins.compactMap { pluginMetadata.values[SigningAssets.key($0)]?.package })).sorted()
-                        ForEach(packages, id: \.self) { package in
-                            Menu(package) {
-                                let versions = Array(Set(savedPlugins.compactMap { file -> String? in
-                                    guard let item = pluginMetadata.values[SigningAssets.key(file)], item.package == package else { return nil }
-                                    return item.version
-                                })).sorted()
-                                ForEach(versions, id: \.self) { version in
-                                    Button(version.isEmpty ? L("Unspecified version") : version) {
-                                        selectPluginVersion(package: package, version: version)
-                                    }
-                                }
-                            }
-                        }
-                        ForEach(savedPlugins.filter { pluginMetadata.values[SigningAssets.key($0)]?.package == nil }, id: \.self) { u in
-                            Button(pluginLabel(u)) { selectPlugin(u) }
-                        }
-                    } label: {
-                        HStack(spacing: 11) {
-                            IconBadge(symbol: "tray.full.fill", tint: Theme.coral, size: 32)
-                            Text(L("Add saved tweak"))
-                                .font(SayoType.bodyStrong)
-                                .foregroundColor(Theme.textPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(Theme.textTertiary)
-                        }
-                        .padding(.vertical, 9)
-                    }
-                    DividerSoft()
-                }
-                Menu {
-                    Button(L("Save selected plugins as a set")) { pluginSetName = ""; showPluginSetName = true }
-                        .disabled(tweaks.isEmpty)
-                    if pluginSets.unreadable { Text(L("Plugin sets could not be read; the original file was preserved.")) }
-                    ForEach(pluginSets.sets) { set in
-                        Menu(set.name) {
-                            Button(L("Apply")) {
-                                do { tweaks = try pluginSets.resolve(set) }
-                                catch { notice = error.localizedDescription }
-                            }
-                            Button(L("Delete"), role: .destructive) {
-                                do { try pluginSets.remove(set.id) }
-                                catch { notice = error.localizedDescription }
-                            }
-                        }
-                    }
+                Button {
+                    savedPlugins = savedTweaks()
+                    showPluginPicker = true
+                } label: {
+                    HStack(spacing: 11) {
+                        IconBadge(symbol: "tray.full.fill", tint: Theme.coral, size: 32)
+                        Text(L("Select plugins")).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
+                        Spacer()
+                        Text(LF("Selected: %d", tweaks.count)).font(SayoType.caption).foregroundColor(Theme.textSecondary)
+                        Image(systemName: "chevron.forward").font(.system(size: 10, weight: .bold)).foregroundColor(Theme.textTertiary)
+                    }.padding(.vertical, 9).frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("sign.selectPlugins")
+                DividerSoft()
+                Button {
+                    pluginSetName = ""
+                    showPluginSetName = true
                 } label: {
                     HStack(spacing: 11) {
                         IconBadge(symbol: "square.stack.3d.up.fill", tint: Theme.mint, size: 32)
-                        Text(L("Plugin sets")).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
+                        Text(L("Save selected plugins as a set")).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
                         Spacer()
-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundColor(Theme.textTertiary)
-                    }.padding(.vertical, 9)
-                }
+                    }.padding(.vertical, 9).frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(tweaks.isEmpty)
                 DividerSoft()
                 Button { pick(.tweak) } label: {
                     HStack(spacing: 11) {
@@ -924,12 +893,6 @@ struct SignView: View {
         FilePicker.shared.pick(types, multiple: kind == .tweak) { urls in
             for u in urls { take(u, kind: kind) }
         }
-    }
-
-    func pluginLabel(_ u: URL) -> String {
-        let name = u.lastPathComponent
-        guard savedPlugins.filter({ $0.lastPathComponent == name }).count > 1 else { return name }
-        return name + " · " + u.deletingLastPathComponent().lastPathComponent.prefix(6)
     }
 
     func savedTweaks() -> [URL] {
@@ -1139,14 +1102,6 @@ private extension SignView {
                 permissionWarning = L("No original entitlements were found. Provide extra entitlements for capabilities such as Associated Domains; domains will not be guessed.")
             }
         } catch { permissionWarning = error.localizedDescription }
-    }
-
-    func selectPluginVersion(package: String, version: String) {
-        tweaks.removeAll { pluginMetadata.values[SigningAssets.key($0)]?.package == package }
-        for file in savedPlugins {
-            guard let item = pluginMetadata.values[SigningAssets.key(file)], item.package == package, item.version == version else { continue }
-            selectPlugin(file)
-        }
     }
 
     func selectPlugin(_ url: URL) {

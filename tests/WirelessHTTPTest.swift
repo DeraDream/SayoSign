@@ -85,6 +85,9 @@ struct WirelessHTTPTest {
         }
         precondition(!limited.permits(tokens[0], now: now.addingTimeInterval(5)))
         precondition(limited.permits(tokens[4], now: now.addingTimeInterval(5)))
+        precondition(WirelessTransferRecord(id: UUID(), name: "Tweak.DEB", total: 1).importedDestinationKey == "Added to plugin library")
+        precondition(WirelessTransferRecord(id: UUID(), name: "Kit.framework.zip", total: 1).importedDestinationKey == "Added to plugin library")
+        precondition(WirelessTransferRecord(id: UUID(), name: "Test.ipa", total: 1).importedDestinationKey == "Added to library")
         let record = WirelessTransferRecord(id: UUID(), name: "Test.ipa", total: 100)
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as! [String: Any]
         precondition(Set(json.keys) == ["id", "name", "total", "received", "stage"])

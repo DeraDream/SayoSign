@@ -855,3 +855,37 @@
 "DEB metadata is informational; embedded binaries and runtime dependencies are not verified." = "DEB 元数据仅供参考；未验证包内二进制文件及运行时依赖。";
 "This DEB control compression is not supported for inspection." = "暂不支持检查此 DEB 的控制信息压缩格式。";
 "Invalid DEB control metadata" = "无效的 DEB 控制元数据";
+
+/* Download and plugin selection improvements */
+"Download settings" = "下载设置";
+"Notifications" = "通知";
+"Enabled" = "已开启";
+"Disabled in iOS Settings" = "已在 iOS 设置中关闭";
+"Not requested" = "尚未请求";
+"Open iOS Settings" = "打开 iOS 设置";
+"Clear completed download records?" = "清除已完成的下载记录？";
+"Clear records" = "清除记录";
+"Imported apps will not be deleted." = "已导入的应用不会被删除。";
+"Cancel this download?" = "取消此下载？";
+"Cancel download" = "取消下载";
+"Remove record" = "移除记录";
+"The download record and any partial or downloaded file will be removed. Imported apps are not deleted." = "将移除下载记录及已下载或部分下载的文件，不会删除已导入的应用。";
+"Pausing" = "正在暂停";
+"Retry %d of 3" = "第 %d / 3 次重试";
+"Retry now" = "立即重试";
+"Search plugins" = "搜索插件";
+"Selected: %d" = "已选择：%d";
+"No plugin sets found" = "未找到插件组合";
+"Available plugins" = "可用插件";
+"Selecting a package version selects its components. You can remove individual files above." = "选择插件包版本会选中其组件，可在上方移除单个文件。";
+"No plugins found" = "未找到插件";
+"Not selected" = "未选择";
+"Replace the selected plugin version?" = "替换已选择的插件版本？";
+"Replace version" = "替换版本";
+"Selecting %@ removes the currently selected versions of this package." = "选择 %@ 将移除该插件包当前选中的其他版本。";
+"Select plugins" = "选择插件";
+"Applying this set replaces the current selection." = "应用此组合将替换当前选择。";
+"Apply set" = "应用组合";
+"Plugins with the same filename cannot be selected together. Remove the conflicting file first." = "同名插件不能同时选择，请先移除冲突文件。";
+"Added to plugin library" = "已加入插件库";
+"Invalid framework ZIP. Check that it contains one matching framework, is within the size limit, and has no symlinks, unsafe paths or ZIP64." = "无效的 Framework 压缩包。请确认只包含一个同名 Framework、大小未超限，且不含符号链接、不安全路径或 ZIP64。";

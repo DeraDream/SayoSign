@@ -227,6 +227,8 @@ struct DownloadTask: Identifiable, Hashable {
     var progress: Double = 0
     var received: Int64 = 0
     var expected: Int64 = 0
+    /// Links an import to its background download without relying on names or URLs.
+    var backgroundID: UUID?
 
     var status: String { importing ? L("Importing") : L("Downloading") }
     var determinate: Bool { importing || expected > 0 }

@@ -103,10 +103,12 @@ function login(code) {
     await until(() => uploads === 3);
     await until(() => !window.eval('working'));
     assert.equal(records[0].name, 'tweak.deb');
+    assert.equal(document.querySelector('#transfers .status').textContent, 'Added to plugin library');
     window.enqueue([new window.File(['zip'], 'Widget.framework.zip')]);
     await until(() => uploads === 4);
     await until(() => !window.eval('working'));
     assert.equal(records[0].name, 'Widget.framework.zip');
+    assert.equal(document.querySelector('#transfers .status').textContent, 'Added to plugin library');
     authenticated = false;
     await window.refreshHistory();
     assert.equal(document.getElementById('uploader').hidden, true);

@@ -92,6 +92,17 @@ final class SayoSignUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3))
     }
 
+    func testDownloadSettingsCanOpenAndClose() {
+        tapTab(4, "download-center")
+        let settings = app.buttons["downloads.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 3))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Download settings"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Status"].exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 3))
+    }
+
     func testAddSourceSheetShowsRecommendationsWithoutOpeningKeyboard() {
         tapTab(2, "recommended-sources-home")
         app.buttons["sources.add"].tap()

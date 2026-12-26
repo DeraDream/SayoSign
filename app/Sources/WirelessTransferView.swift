@@ -13,9 +13,12 @@ struct WirelessTransferView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
                         HStack(spacing: 12) {
-                            Button(action: onClose) { Image(systemName: "xmark") }
-                                .buttonStyle(RoundIconButtonStyle())
-                                .accessibilityLabel(L("Close"))
+                            Button(action: onClose) {
+                                Label(L("Back"), systemImage: "chevron.left")
+                                    .font(SayoType.captionStrong).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
+                            }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(L("Back"))
                                 .accessibilityIdentifier("wireless.close")
                             Text(L("Wireless transfer")).font(.system(.title3, design: .rounded).bold())
                             Spacer()
@@ -91,6 +94,13 @@ struct WirelessTransferView: View {
                     .font(SayoType.caption).foregroundColor(Theme.textTertiary)
                 Text(L("IPA, DEB or DYLIB: up to 4 GB · .framework.zip: up to 512 MiB"))
                     .font(SayoType.captionStrong).foregroundColor(Theme.textSecondary)
+                Button(role: .destructive) {
+                    if transfer.busy { confirmingStop = true } else { transfer.stop() }
+                } label: {
+                    Label(L("Stop wireless transfer"), systemImage: "stop.circle")
+                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundColor(Theme.danger)
+                    .accessibilityIdentifier("wireless.stop")
             } else if !transfer.starting {
                 Text(L("Turn on wireless transfer to receive IPA or plugin files from your computer."))
                     .font(SayoType.caption).foregroundColor(Theme.textTertiary)
@@ -123,7 +133,7 @@ struct WirelessTransferView: View {
                                 HStack(spacing: 8) { ProgressView(); Text(L("Importing")) }
                                     .foregroundColor(Theme.textSecondary)
                             } else if record.stage == .imported {
-                                Label(L("Added to library"), systemImage: "checkmark.circle.fill").foregroundColor(Theme.success)
+                                Label(L(record.importedDestinationKey), systemImage: "checkmark.circle.fill").foregroundColor(Theme.success)
                             } else {
                                 Label(L(record.error ?? "Transfer interrupted."), systemImage: "exclamationmark.triangle")
                                     .foregroundColor(Theme.danger)

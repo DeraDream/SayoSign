@@ -1,9 +1,12 @@
 # Plugin sets and inspection
 
-In the signing screen, select plugins and choose **Plugin sets → Save selected plugins
-as a set**. Applying a set replaces the current selection with exactly the referenced
-assets. All assets are resolved and validated before changing the selection; a missing
-file leaves the existing draft untouched. A saved set protects its referenced files
+In the signing screen, choose **Select plugins** to search and select multiple
+plugins or package versions. Selecting a different version requires confirmation.
+Close the picker with Cancel to discard its changes; Done validates and applies them.
+Choose **Save selected plugins as a set** to save the current selection. In the picker,
+open the Plugin sets tab to preview the exact file list before applying a set, which
+replaces the current selection. All assets are resolved and validated before changing
+the selection; a missing file leaves the existing draft untouched. A saved set protects its referenced files
 from deletion through the plugin library and storage manager. Delete a set to release
 its references; deleting a set never deletes plugin files. Unreadable set data is
 preserved and disables asset deletion rather than risking loss.

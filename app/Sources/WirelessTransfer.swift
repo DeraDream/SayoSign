@@ -157,7 +157,9 @@ final class WirelessTransfer: ObservableObject {
                     result.stage = .imported
                 } catch {
                     result.stage = .failed
-                    result.error = error.localizedDescription
+                    if error is FrameworkArchiveValidator.Failure {
+                        result.error = L("Invalid framework ZIP. Check that it contains one matching framework, is within the size limit, and has no symlinks, unsafe paths or ZIP64.")
+                    } else { result.error = error.localizedDescription }
                 }
                 update(result)
                 service.finishImport(id, error: result.error)

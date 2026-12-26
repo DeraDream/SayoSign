@@ -140,6 +140,16 @@ final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadD
             }
         }
     }
+    func isPausing(_ id: UUID) -> Bool { pausing.contains(id) }
+
+    func retryNow(_ id: UUID) {
+        guard let i = index(id), records[i].status == .queued, records[i].retryAt != nil else { return }
+        records[i].retryAt = nil
+        records[i].error = nil
+        saveOrReport()
+        schedule()
+    }
+
     func resume(_ id: UUID) {
         guard let i = index(id), [.paused, .failed].contains(records[i].status), tasks[id] == nil, !pausing.contains(id) else { return }
         if FileManager.default.fileExists(atPath: payload(id).path) {
@@ -269,7 +279,7 @@ final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadD
         records[i].status = .importing; saveOrReport()
         Task {
             defer { importing.remove(id) }
-            let task = DownloadTask(name: record.name, importing: true)
+            let task = DownloadTask(name: record.name, importing: true, backgroundID: id)
             AppState.shared.downloads.append(task)
             defer { AppState.shared.downloads.removeAll { $0.id == task.id } }
             do {

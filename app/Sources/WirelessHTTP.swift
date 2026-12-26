@@ -105,6 +105,14 @@ struct WirelessTransferRecord: Identifiable, Codable, Sendable {
     var stage: Stage = .uploading
     var error: String?
     var active: Bool { stage == .uploading || stage == .importing }
+    /// A successful plugin import belongs to a different root page than an IPA.
+    var importedDestinationKey: String {
+        let value = name.lowercased()
+        if value.hasSuffix(".deb") || value.hasSuffix(".dylib") || value.hasSuffix(".framework.zip") {
+            return "Added to plugin library"
+        }
+        return "Added to library"
+    }
 }
 
 /// Per-service limits; a restart rotates both the access code and all cookies.
