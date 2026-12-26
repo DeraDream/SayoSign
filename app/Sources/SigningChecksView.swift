@@ -108,7 +108,18 @@ struct SigningChecksView: View {
                     continue
                 }
                 if plugin.pathExtension.lowercased() == "deb" {
-                    rows.append(Check("Plugin", name + " · " + L("DEB metadata inspection is not supported."), .pending))
+                    do {
+                        let info = try DebControlMetadata.read(plugin)
+                        let architecture = info.architecture.lowercased()
+                        let incompatible = ["amd64", "x86_64", "i386", "armhf"].contains(architecture)
+                        var details = name + " · " + info.package + " " + info.version
+                        if !info.architecture.isEmpty { details += " · " + info.architecture }
+                        if !info.depends.isEmpty { details += "\n" + L("Declared dependencies") + ": " + info.depends }
+                        details += "\n" + L("DEB metadata is informational; embedded binaries and runtime dependencies are not verified.")
+                        rows.append(Check("Plugin", details, incompatible ? .review : .pending))
+                    } catch DebControlMetadata.Failure.unsupported {
+                        rows.append(Check("Plugin", name + " · " + L("This DEB control compression is not supported for inspection."), .pending))
+                    } catch { rows.append(Check("Plugin", name + " · " + error.localizedDescription, .review)) }
                     continue
                 }
                 do {

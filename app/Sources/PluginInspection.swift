@@ -5,13 +5,24 @@ import Foundation
 struct PluginInspection {
     var architectures: [String] = []
     var dependencies: [String] = []
+    var deb: DebControlMetadata?
 
     enum DependencyStatus: Equatable { case system, hook, inLibrary, unresolved }
 
+    private static let hookDependencies: Set<String> = [
+        "/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate",
+        "/var/jb/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate",
+        "@rpath/CydiaSubstrate.framework/CydiaSubstrate",
+        "/usr/lib/libsubstrate.dylib", "/var/jb/usr/lib/libsubstrate.dylib", "@rpath/libsubstrate.dylib",
+        "/usr/lib/libsubstitute.dylib", "/usr/lib/libsubstitute.0.dylib", "/var/jb/usr/lib/libsubstitute.dylib",
+        "/usr/lib/libhooker.dylib", "/var/jb/usr/lib/libhooker.dylib",
+        "/usr/lib/libellekit.dylib", "/var/jb/usr/lib/libellekit.dylib", "@rpath/libellekit.dylib",
+        "/usr/lib/libblackjack.dylib", "/var/jb/usr/lib/libblackjack.dylib"
+    ]
+
     static func dependencyStatus(_ dependency: String, library: [URL]) -> DependencyStatus {
+        if hookDependencies.contains(dependency) { return .hook }
         if dependency.hasPrefix("/System/Library/") || dependency.hasPrefix("/usr/lib/") { return .system }
-        let lower = dependency.lowercased()
-        if ["substrate", "ellekit", "libhooker", "substitute"].contains(where: lower.contains) { return .hook }
         let name = URL(fileURLWithPath: dependency).lastPathComponent.lowercased()
         if library.contains(where: { file in
             file.lastPathComponent.lowercased() == name || file.deletingPathExtension().lastPathComponent.lowercased() == name
@@ -29,6 +40,11 @@ struct PluginInspection {
     }
 
     static func inspect(_ url: URL) throws -> Self {
+        if url.pathExtension.lowercased() == "deb" {
+            var result = Self()
+            result.deb = try DebControlMetadata.read(url)
+            return result
+        }
         var binary = url
         if url.pathExtension.lowercased() == "framework" {
             let plist = NSDictionary(contentsOf: url.appendingPathComponent("Info.plist"))
@@ -38,7 +54,6 @@ struct PluginInspection {
             let root = url.resolvingSymlinksInPath().standardizedFileURL.path + "/"
             guard binary.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(root) else { throw SayoError(L("Invalid plugin")) }
         }
-        guard binary.pathExtension.lowercased() != "deb" else { throw SayoError(L("DEB metadata inspection is not supported.")) }
         let file = try FileHandle(forReadingFrom: binary)
         defer { try? file.close() }
         let size = try file.seekToEnd()

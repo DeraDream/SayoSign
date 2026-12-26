@@ -23,6 +23,9 @@ int sayo_buf_be32(sayo_buf *b, uint32_t v);
 int sayo_buf_be64(sayo_buf *b, uint64_t v);
 int sayo_buf_str(sayo_buf *b, const char *s);
 int sayo_buf_fill(sayo_buf *b, uint8_t v, size_t n);
+/* Read only DEB control metadata. Returns 0 on success, -2 for an unsupported
+ * control archive, -1 for invalid/oversized data. Caller frees out. */
+int sayo_deb_control(const char *path, sayo_buf *out);
 int sayo_read_file(const char *path, sayo_buf *out);
 int sayo_write_file(const char *path, const void *p, size_t n);
 

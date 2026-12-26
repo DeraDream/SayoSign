@@ -849,3 +849,9 @@
 "Potentially missing; check app and runtime:" = "可能缺失，请检查应用和运行环境：";
 "Archive filename must match the contained framework." = "压缩包文件名必须与其中的 Framework 名称一致。";
 "IPA, DEB or DYLIB: up to 4 GB · .framework.zip: up to 512 MiB" = "IPA、DEB、DYLIB 最大 4 GB；.framework.zip 最大 512 MiB";
+"Package" = "软件包";
+"Architecture" = "架构";
+"Declared dependencies" = "声明的依赖";
+"DEB metadata is informational; embedded binaries and runtime dependencies are not verified." = "DEB 元数据仅供参考；未验证包内二进制文件及运行时依赖。";
+"This DEB control compression is not supported for inspection." = "暂不支持检查此 DEB 的控制信息压缩格式。";
+"Invalid DEB control metadata" = "无效的 DEB 控制元数据";

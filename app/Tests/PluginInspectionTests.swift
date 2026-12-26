@@ -13,6 +13,16 @@ final class PluginInspectionTests: XCTestCase {
         XCTAssertTrue(try PluginDuplicates.matches(a, among: [a, b]).isEmpty)
     }
 
+    func testDependencyHintsAreConservative() {
+        let plugins = [URL(fileURLWithPath: "/plugins/Example.framework"), URL(fileURLWithPath: "/plugins/Other.dylib")]
+        XCTAssertEqual(PluginInspection.dependencyStatus("/System/Library/Frameworks/UIKit.framework/UIKit", library: plugins), .system)
+        XCTAssertEqual(PluginInspection.dependencyStatus("@rpath/CydiaSubstrate.framework/CydiaSubstrate", library: plugins), .hook)
+        XCTAssertEqual(PluginInspection.dependencyStatus("/usr/lib/libsubstrate.dylib", library: plugins), .hook)
+        XCTAssertEqual(PluginInspection.dependencyStatus("@rpath/fake-substrate.dylib", library: plugins), .unresolved)
+        XCTAssertEqual(PluginInspection.dependencyStatus("@rpath/Example.framework/Example", library: plugins), .inLibrary)
+        XCTAssertEqual(PluginInspection.dependencyStatus("@rpath/missing.dylib", library: plugins), .unresolved)
+    }
+
     func testMachOArchitecturesAndDependencies() throws {
         func word(_ value: UInt32) -> Data {
             Data([UInt8(value & 255), UInt8((value >> 8) & 255), UInt8((value >> 16) & 255), UInt8((value >> 24) & 255)])

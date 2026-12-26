@@ -25,6 +25,8 @@ again. Apple ID profiles can only be validated fully during signing.
 
 After the choice, read-only preflight checks open automatically. Plugin checks
 report file presence and, where supported, architecture and declared dependency
-counts; they do not guarantee runtime compatibility. DEB contents are not inspected
-by that preflight. The user can inspect and change options before starting signing.
+counts; they do not guarantee runtime compatibility. For supported DEB control
+archives, preflight reads declared package metadata and dependencies without extracting
+files; embedded DEB binaries and actual runtime availability are not verified. The
+user can inspect and change options before starting signing.
 No app is automatically signed or installed.

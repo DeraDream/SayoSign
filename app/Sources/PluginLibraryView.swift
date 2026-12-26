@@ -116,7 +116,16 @@ struct PluginLibraryView: View {
                         Text(L("Files with the same package and version are selected together. Choosing another version replaces the previous version in the signing draft."))
                             .font(.caption).foregroundColor(.secondary)
                         if let inspection {
-                            HStack { Text(L("Architectures")); Spacer(); Text(inspection.architectures.joined(separator: ", ")) }
+                            if let deb = inspection.deb {
+                                HStack { Text(L("Package")); Spacer(); Text(deb.package) }
+                                HStack { Text(L("Version")); Spacer(); Text(deb.version) }
+                                if !deb.architecture.isEmpty { HStack { Text(L("Architecture")); Spacer(); Text(deb.architecture) } }
+                                if !deb.depends.isEmpty { Text(L("Declared dependencies") + ": " + deb.depends).font(.caption) }
+                                Text(L("DEB metadata is informational; embedded binaries and runtime dependencies are not verified."))
+                                    .font(.caption).foregroundColor(.secondary)
+                            } else {
+                                HStack { Text(L("Architectures")); Spacer(); Text(inspection.architectures.joined(separator: ", ")) }
+                            }
                             if !inspection.dependencies.isEmpty {
                                 Text(L("Dependencies")).font(.headline)
                                 ForEach(inspection.dependencies, id: \.self) { dependency in
