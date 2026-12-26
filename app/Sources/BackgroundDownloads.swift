@@ -162,7 +162,7 @@ final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadD
     func remove(_ id: UUID) {
         guard let i = index(id), records[i].status != .importing, !pausing.contains(id) else { return }
         tasks.removeValue(forKey: id)?.cancel()
-        DownloadActivityCoordinator.shared.end(id, status: L("Cancelled"))
+        DownloadActivityCoordinator.shared.end(id, status: L(records[i].status == .completed ? "Imported" : "Cancelled"))
         records.remove(at: i); saveOrReport()
         try? FileManager.default.removeItem(at: payload(id))
         try? FileManager.default.removeItem(at: resumeFile(id))

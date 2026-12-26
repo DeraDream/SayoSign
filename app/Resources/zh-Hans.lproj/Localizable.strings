@@ -861,6 +861,8 @@
 "Notifications" = "通知";
 "Enabled" = "已开启";
 "Disabled in iOS Settings" = "已在 iOS 设置中关闭";
+"Quiet notifications" = "静默通知";
+"Temporary authorization" = "临时授权";
 "Not requested" = "尚未请求";
 "Open iOS Settings" = "打开 iOS 设置";
 "Clear completed download records?" = "清除已完成的下载记录？";

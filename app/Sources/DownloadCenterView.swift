@@ -90,7 +90,9 @@ private struct DownloadSettingsView: View {
 
     private var status: String {
         switch authorization {
-        case .authorized, .provisional, .ephemeral: return L("Enabled")
+        case .authorized: return L("Enabled")
+        case .provisional: return L("Quiet notifications")
+        case .ephemeral: return L("Temporary authorization")
         case .denied: return L("Disabled in iOS Settings")
         case .notDetermined: return L("Not requested")
         @unknown default: return L("Unknown")
