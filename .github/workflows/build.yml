@@ -104,7 +104,7 @@ jobs:
           set -o pipefail
           xcodebuild -project SayoSign.xcodeproj -scheme SayoSign -configuration Release \
             -jobs 2 -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath DerivedData \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build-for-testing \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ENABLE_TESTABILITY=YES build-for-testing \
             2>&1 | tee xcode-tests.log | grep -E 'error:|BUILD|TEST' || true
           grep -q 'TEST BUILD SUCCEEDED' xcode-tests.log
       - name: Show errors
