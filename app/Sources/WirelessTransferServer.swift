@@ -42,8 +42,8 @@ final class WirelessTransferServer: @unchecked Sendable {
     private let page: Data
     private let code: String
     private let address: String
-    private let sharedFiles: [UUID: SharedFile]
-    private let importedApps: [CatalogApp]
+    private var sharedFiles: [UUID: SharedFile]
+    private var importedApps: [CatalogApp]
     private var authority = ""
     private var listener: NWListener?
     private var timer: DispatchSourceTimer?
@@ -56,13 +56,19 @@ final class WirelessTransferServer: @unchecked Sendable {
         self.address = address
         self.code = code
         self.page = page
-        self.sharedFiles = Dictionary(uniqueKeysWithValues: sharedFiles.map { ($0.id, $0) })
+        self.sharedFiles = sharedFiles.reduce(into: [:]) { $0[$1.id] = $1 }
         self.importedApps = importedApps
         self.event = event
     }
 
     func start() { queue.async { self.listen() } }
     func stop() { queue.async { self.shutdown() } }
+    func updateCatalog(sharedFiles: [SharedFile], importedApps: [CatalogApp]) {
+        queue.async {
+            self.sharedFiles = sharedFiles.reduce(into: [:]) { $0[$1.id] = $1 }
+            self.importedApps = importedApps
+        }
+    }
 
     func finishImport(_ id: UUID, error: String?) {
         queue.async {

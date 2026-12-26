@@ -22,7 +22,7 @@
 <section id="uploader" hidden>
 <div id="drop" class="card drop"><h2 data-t="drop">Drop IPA or plugin files here</h2><p data-t="limit">IPA, DEB or DYLIB · Up to 4 GB each · One file at a time</p><button id="choose" data-t="choose">Choose files</button><input id="files" type="file" accept=".ipa,.deb,.dylib" multiple hidden></div>
 <p id="uploadError" class="error" role="alert"></p>
-<div class="card"><h2 data-t="catalog">Library</h2><p data-t="snapshot">The list is captured when wireless transfer starts. Restart the service to refresh it.</p><div id="catalog"></div></div>
+<div class="card"><h2 data-t="catalog">Library</h2><p data-t="snapshot">The list refreshes while wireless transfer is running.</p><div id="catalog"></div></div>
 <div class="card"><h2 data-t="recent">Recent transfers</h2><p id="empty" data-t="empty">Received files will appear here.</p><div id="transfers" aria-live="polite"></div></div>
 </section>
 <p class="foot" data-t="foreground">Keep SayoSign in the foreground on your iPhone until importing finishes.</p>
@@ -33,14 +33,14 @@
 const zh = navigator.language.toLowerCase().startsWith('zh');
 const en = {title:'Wireless transfer',connect:'Connect to your iPhone',codeHelp:'Enter the six-digit access code shown in SayoSign.',code:'Access code',connectButton:'Connect',drop:'Drop IPA or plugin files here',limit:'IPA, DEB or DYLIB · Up to 4 GB each · One file at a time',choose:'Choose files',recent:'Recent transfers',empty:'Received files will appear here.',foreground:'Keep SayoSign in the foreground on your iPhone until importing finishes.',privacy:'Local, unencrypted HTTP. Use trusted Wi-Fi. No files are sent to an external server.',queued:'Queued',uploading:'Uploading',importing:'Upload complete · Importing on iPhone…',imported:'Added to library',failed:'Transfer failed',offline:'Connection lost. Check that SayoSign is open and wireless transfer is on.',invalid:'Choose non-empty IPA, DEB or DYLIB files no larger than 4 GB.',max:'Queue at most 20 files at a time.',retry:'Retry',expired:'Session expired. Enter the access code again.',timeout:'Import is still pending. Check the result on your iPhone before retrying.'};
 const cn = {title:'无线传输',connect:'连接到你的 iPhone',codeHelp:'输入 SayoSign 页面显示的六位访问码。',code:'访问码',connectButton:'连接',drop:'将 IPA 或插件文件拖放到这里',limit:'支持 IPA、DEB、DYLIB · 单个文件最大 4 GB · 依次上传',choose:'选择文件',recent:'最近传输',empty:'接收的文件会显示在这里。',foreground:'请保持 iPhone 上的 SayoSign 在前台，直到文件导入完成。',privacy:'使用局域网明文 HTTP，请仅在可信 Wi-Fi 下使用。文件不会上传到外部服务器。',queued:'等待上传',uploading:'正在上传',importing:'上传完成 · 正在手机上导入…',imported:'已加入资料库',failed:'传输失败',offline:'连接中断，请确认 SayoSign 保持打开且无线传输已开启。',invalid:'请选择非空的 IPA、DEB 或 DYLIB 文件，单个文件不超过 4 GB。',max:'一次最多排队 20 个文件。',retry:'重试',expired:'会话已失效，请重新输入访问码。',timeout:'导入仍未完成，重试前请先在手机上确认结果。'};
-Object.assign(en,{catalog:'Library',snapshot:'The list is captured when wireless transfer starts. Restart the service to refresh it.',download:'Download signed IPA'});
-Object.assign(cn,{catalog:'资料库',snapshot:'列表在启动无线传输时生成；重启服务以刷新。',download:'下载已签名 IPA'});
+Object.assign(en,{catalog:'Library',snapshot:'The list refreshes while wireless transfer is running.',download:'Download signed IPA'});
+Object.assign(cn,{catalog:'资料库',snapshot:'无线传输运行时列表会自动刷新。',download:'下载已签名 IPA'});
 const t = zh ? cn : en;
 document.documentElement.lang = zh ? 'zh-CN' : 'en';
 document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t[el.dataset.t]; });
 const $ = id => document.getElementById(id);
 const rows = new Map();
-let authenticated = false, working = false, pending = [], refreshing = false;
+let authenticated = false, working = false, pending = [], refreshing = false, refreshingCatalog = false;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 function loggedOut() { authenticated=false; $('login').hidden=false; $('uploader').hidden=true; $('authError').textContent=t.expired; }
 async function api(path, options={}, quiet=false) {
@@ -73,6 +73,8 @@ function apply(row, record) {
 }
 async function snapshot() { return await api('/api/transfers'); }
 async function refreshCatalog() {
+  if(!authenticated || refreshingCatalog) return;
+  refreshingCatalog=true;
   try {
     const catalog=await api('/api/catalog');
     const root=$('catalog'); root.replaceChildren();
@@ -90,6 +92,7 @@ async function refreshCatalog() {
       row.append(name,link); root.append(row);
     }
   } catch(error) { $('uploadError').textContent=error.message || t.offline; }
+  finally { refreshingCatalog=false; }
 }
 async function refreshHistory() {
   if(!authenticated || working || refreshing) return;
@@ -169,6 +172,7 @@ async function processQueue() {
       const id=await upload(file,row); rows.set(id,row);
       row.status.textContent=t.importing; row.progress.hidden=true;
       await waitForImport(id,row);
+      await refreshCatalog();
     } catch(error) {
       row.status.textContent=error.message || t.offline; row.status.className='status error'; row.progress.hidden=true;
       row.retry.hidden=false;
@@ -188,6 +192,7 @@ drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
 drop.addEventListener('drop',event=>{event.preventDefault();drop.classList.remove('over');if(authenticated)enqueue(Array.from(event.dataTransfer.files));});
 window.addEventListener('beforeunload',event=>{if(working || pending.length){event.preventDefault();event.returnValue='';}});
 setInterval(refreshHistory,2000);
+setInterval(refreshCatalog,10000);
 (async()=>{try{await api('/api/transfers',{},true);authenticated=true;$('login').hidden=true;$('uploader').hidden=false;await refreshHistory();await refreshCatalog();}catch{}})();
 </script>
 </body>

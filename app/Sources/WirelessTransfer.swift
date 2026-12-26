@@ -22,6 +22,7 @@ final class WirelessTransfer: ObservableObject {
     private var imports: [UUID: Task<Void, Never>] = [:]
     private let monitor = NWPathMonitor(requiredInterfaceType: .wifi)
     private var observers: [NSObjectProtocol] = []
+    private var catalogObservers = Set<AnyCancellable>()
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var backgroundGeneration = UUID()
 
@@ -71,6 +72,30 @@ final class WirelessTransfer: ObservableObject {
         starting = true
         boundAddress = ip
         code = String(Int.random(in: 100000...999999))
+        let service = WirelessTransferServer(address: ip, code: code, page: page) { [weak self] event in
+            // Dispatch preserves transport event order (progress -> complete -> import).
+            DispatchQueue.main.async {
+                guard let self, self.generation == current else {
+                    if case .uploaded(_, let file) = event { Self.removeUpload(file) }
+                    return
+                }
+                self.handle(event)
+            }
+        }
+        server = service
+        refreshCatalog()
+        let state = AppState.shared
+        state.$signed.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refreshCatalog() }
+        }.store(in: &catalogObservers)
+        state.$library.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refreshCatalog() }
+        }.store(in: &catalogObservers)
+        service.start()
+    }
+
+    private func refreshCatalog() {
+        guard let server else { return }
         let state = AppState.shared
         let signed: [WirelessTransferServer.SharedFile] = state.signed.compactMap { app in
             let parts = app.ipaFile.split(separator: "/", omittingEmptySubsequences: false)
@@ -82,24 +107,14 @@ final class WirelessTransfer: ObservableObject {
             return WirelessTransferServer.SharedFile(id: app.id, name: app.name, size: Int64(size), url: url)
         }
         let imported = state.library.map { WirelessTransferServer.CatalogApp(name: $0.name, bundleID: $0.bundleID, version: $0.version) }
-        let service = WirelessTransferServer(address: ip, code: code, page: page, sharedFiles: signed, importedApps: imported) { [weak self] event in
-            // Dispatch preserves transport event order (progress -> complete -> import).
-            DispatchQueue.main.async {
-                guard let self, self.generation == current else {
-                    if case .uploaded(_, let file) = event { Self.removeUpload(file) }
-                    return
-                }
-                self.handle(event)
-            }
-        }
-        server = service
-        service.start()
+        server.updateCatalog(sharedFiles: signed, importedApps: imported)
     }
 
     func stop(reason: String? = nil) {
         generation = UUID()
         server?.stop()
         server = nil
+        catalogObservers.removeAll()
         starting = false
         running = false
         address = ""

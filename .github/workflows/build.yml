@@ -29,6 +29,13 @@ jobs:
         run: make -j4
       - name: Run tests
         run: ./tests/run.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test wireless browser UI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/sayosign-web" jsdom@31.3.0 --no-audit --no-fund
+          NODE_PATH="$RUNNER_TEMP/sayosign-web/node_modules" node tests/wireless_web_test.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: sayosign-cli-linux

@@ -84,7 +84,13 @@ struct BackgroundDownloadRow: View {
                             }
                         }
                     }.font(.caption).foregroundColor(.secondary)
-                } else { ProgressView(); Text(formatSize(record.received)).font(.caption) }
+                } else {
+                    ProgressView()
+                    HStack {
+                        Text(formatSize(record.received)); Spacer()
+                        if let speed = manager.speeds[record.id], speed > 0 { Text(formatSize(Int64(speed)) + "/s") }
+                    }.font(.caption).foregroundColor(.secondary)
+                }
             } else {
                 Text(record.error ?? L(record.status.rawValue.capitalized)).font(.caption).foregroundColor(.secondary)
             }

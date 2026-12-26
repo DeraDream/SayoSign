@@ -19,9 +19,9 @@ that address, not the access code.
   certificate export, or automatic signing/installation.
 - IPA, DEB and DYLIB, at most 4 GiB per file. The browser queues at most 20 pending files.
   Framework directories cannot currently be transferred via the browser.
-- Authenticated browsers can see a snapshot of imported app metadata and download
-  allowlisted signed IPAs. The snapshot is taken when the service starts; restart
-  it to refresh. No certificates, pairing records or arbitrary paths are exposed.
+- Authenticated browsers can see imported app metadata and download allowlisted
+  signed IPAs. The catalog is refreshed when the app library changes. No certificates,
+  pairing records or arbitrary paths are exposed.
 - One upload/import at a time; other clients receive a busy response.
 - Raw upload bytes stream in 64 KiB chunks to a generated staging directory.
   The decoded filename is validated as a single path component before use.
