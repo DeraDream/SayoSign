@@ -60,7 +60,7 @@ struct PluginLibraryView: View {
                 }
             }
             .navigationTitle(L("Plugin library"))
-            .navigationBarItems(leading: Group { if !isRoot { Button(L("Close")) { dismiss() } } }, trailing: Button(L("Import")) { pick() })
+            .navigationBarItems(leading: Group { if !isRoot { Button(L("Close")) { dismiss() } } }, trailing: Button(L("Import")) { pick() }.accessibilityIdentifier("plugins.import"))
             .onAppear { refresh() }
             .onChange(of: phase) { if $0 == .active { refresh() } }
             .onChange(of: state.tab) { if $0 == 1 { refresh() } }

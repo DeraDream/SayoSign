@@ -356,7 +356,7 @@ final class SayoSignFeatureUITests: XCTestCase {
             XCTAssertFalse(app.buttons["settings.language"].exists,
                            "Hidden settings content must stay out of the accessibility tree")
         case 1:
-            XCTAssertTrue(app.buttons["certificates.add"].waitForExistence(timeout: 2) || app.buttons["certificates.import"].exists)
+            XCTAssertTrue(app.buttons["plugins.import"].waitForExistence(timeout: 5))
         case 2:
             XCTAssertTrue(app.buttons["sources.add"].waitForExistence(timeout: 5))
         default:

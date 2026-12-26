@@ -99,9 +99,20 @@ jobs:
           # still leaves a partial .app behind, so require the finished bundle.
           grep -q "BUILD SUCCEEDED" xcodebuild.log
           test -f DerivedData/Build/Products/Release-iphoneos/SayoSign.app/Info.plist
+      - name: Compile iOS tests
+        run: |
+          set -o pipefail
+          xcodebuild -project SayoSign.xcodeproj -scheme SayoSign -configuration Release \
+            -jobs 2 -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build-for-testing \
+            2>&1 | tee xcode-tests.log | grep -E 'error:|BUILD|TEST' || true
+          grep -q 'TEST BUILD SUCCEEDED' xcode-tests.log
       - name: Show errors
         if: failure()
-        run: grep -E "error" -A3 xcodebuild.log | head -200
+        run: |
+          for log in xcodebuild.log xcode-tests.log; do
+            if [ -f "$log" ]; then grep -E "error" -A3 "$log" | head -200 || true; fi
+          done
       - name: Package IPA
         run: |
           mkdir -p Payload

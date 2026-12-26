@@ -54,6 +54,15 @@ final class SigningPresetTests: XCTestCase {
         XCTAssertEqual(decoded.url, record.url)
     }
 
+    func testTabLayoutMigrationAndValidation() throws {
+        var settings = AppSettings()
+        XCTAssertEqual(settings.visibleTabs, [0, 1, 2, 4, 3])
+        settings.tabOrder = [4, 4, -1, 2]
+        XCTAssertEqual(settings.visibleTabs, [4, 2, 3])
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(decoded.visibleTabs, [4, 2, 3])
+    }
+
     func testPluginMetadataPersists() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

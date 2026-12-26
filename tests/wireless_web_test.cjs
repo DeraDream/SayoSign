@@ -98,11 +98,16 @@ function login(code) {
     await until(() => document.querySelector('#transfers .status').textContent === 'Invalid IPA');
     assert.equal(document.querySelector('.retry').hidden, false, 'Import failure must offer retry, not success');
     await until(() => !window.eval('working'));
+    nextFails = false;
+    window.enqueue([new window.File(['plugin'], 'tweak.deb')]);
+    await until(() => uploads === 3);
+    await until(() => !window.eval('working'));
+    assert.equal(records[0].name, 'tweak.deb');
     authenticated = false;
     await window.refreshHistory();
     assert.equal(document.getElementById('uploader').hidden, true);
     assert.equal(document.getElementById('login').hidden, false);
-    assert.equal(uploads, 2);
+    assert.equal(uploads, 3);
     assert.ok(requests.length > 0);
     assert.deepEqual(errors, []);
     console.log('Wireless browser login, upload, import-result, retry, expiry and filename-safety checks PASS');

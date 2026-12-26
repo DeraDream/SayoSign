@@ -93,9 +93,8 @@ final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadD
     private func schedule() {
         retryTimer?.cancel(); retryTimer = nil
         let now = Date()
-        let active = tasks.count
-        let queued = records.filter { $0.status == .queued && ($0.retryAt == nil || $0.retryAt! <= now) }
-        for item in queued.reversed().prefix(max(0, maxConcurrent - active)) { launch(item.id) }
+        let ready = DownloadQueuePolicy.ready(records, active: Set(tasks.keys), limit: maxConcurrent, now: now)
+        for id in ready { launch(id) }
         if let next = records.filter({ $0.status == .queued }).compactMap(\.retryAt).filter({ $0 > now }).min() {
             retryTimer = Task { [weak self] in
                 let delay = max(0, next.timeIntervalSinceNow)
@@ -164,9 +163,10 @@ final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadD
     private func recover(_ all: [URLSessionTask]) {
         for task in all {
             guard let download = task as? URLSessionDownloadTask, let description = task.taskDescription,
-                  let id = UUID(uuidString: description), index(id) != nil else { continue }
+                  let id = UUID(uuidString: description), let i = index(id),
+                  [.downloading, .paused].contains(records[i].status), task.state == .running || task.state == .suspended else { continue }
             tasks[id] = download
-            if let i = index(id), records[i].status == .paused {
+            if records[i].status == .paused {
                 // A termination can interrupt pause before its resume token is saved.
                 records[i].status = .downloading
                 pause(id)
@@ -184,8 +184,18 @@ final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadD
         schedule()
     }
 
+    private func isCurrent(_ task: URLSessionTask, id: UUID) -> Bool {
+        if let current = tasks[id] { return current.taskIdentifier == task.taskIdentifier }
+        // A relaunched background session can deliver events before getAllTasks.
+        guard !pausing.contains(id), let i = index(id), records[i].status == .downloading,
+              let download = task as? URLSessionDownloadTask else { return false }
+        tasks[id] = download
+        return true
+    }
+
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard let id = downloadTask.taskDescription.flatMap(UUID.init(uuidString:)), let i = index(id) else { return }
+        guard let id = downloadTask.taskDescription.flatMap(UUID.init(uuidString:)), let i = index(id),
+              isCurrent(downloadTask, id: id), records[i].status == .downloading else { return }
         records[i].received = totalBytesWritten; records[i].expected = totalBytesExpectedToWrite
         let now = ProcessInfo.processInfo.systemUptime
         if let sample = samples[id], now - sample.1 >= 1 {
@@ -197,6 +207,7 @@ final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadD
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let id = downloadTask.taskDescription.flatMap(UUID.init(uuidString:)), let i = index(id),
+              isCurrent(downloadTask, id: id),
               records[i].status != .paused, records[i].status != .importing else { return }
         guard let response = downloadTask.response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
             records[i].status = .failed; records[i].error = L("Download failed")
@@ -210,7 +221,8 @@ final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadD
         } catch { records[i].status = .failed; records[i].error = error.localizedDescription; saveOrReport() }
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let id = task.taskDescription.flatMap(UUID.init(uuidString:)), let i = index(id) else { return }
+        guard let id = task.taskDescription.flatMap(UUID.init(uuidString:)), let i = index(id),
+              isCurrent(task, id: id) else { return }
         tasks[id] = nil
         speeds[id] = nil; samples[id] = nil
         defer { schedule() }
@@ -222,11 +234,10 @@ final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadD
             // An invalid or expired resume token must not trap the user in a retry loop.
             try? FileManager.default.removeItem(at: resumeFile(id))
         }
-        let transient = ns.domain == NSURLErrorDomain && [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet].contains(ns.code)
         let attempts = records[i].retryCount ?? 0
-        if transient && attempts < 3 {
+        if let delay = DownloadQueuePolicy.retryDelay(error: ns, attempts: attempts) {
             records[i].retryCount = attempts + 1
-            records[i].retryAt = Date().addingTimeInterval(pow(2, Double(attempts)) * 5)
+            records[i].retryAt = Date().addingTimeInterval(delay)
             records[i].status = .queued
         } else { records[i].status = .failed }
         records[i].error = error.localizedDescription; saveOrReport()
