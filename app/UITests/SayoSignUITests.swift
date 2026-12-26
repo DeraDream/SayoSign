@@ -75,6 +75,23 @@ final class SayoSignUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settings.wireless"].waitForExistence(timeout: 3))
     }
 
+    func testPluginRootAndConfigurableTabs() {
+        tapTab(1, "plugin-root")
+        XCTAssertTrue(app.buttons["plugins.import"].waitForExistence(timeout: 3))
+        tapTab(3, "settings-certificate-entry")
+        openSetting("settings.certificates")
+        XCTAssertTrue(app.buttons["certificates.add"].waitForExistence(timeout: 3) || app.buttons["certificates.import"].exists)
+        app.buttons["Close"].firstMatch.tap()
+        openSetting("settings.tabs")
+        let hide = app.buttons["tabs.hide.4"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 3))
+        hide.tap()
+        XCTAssertTrue(app.buttons["tabs.show.4"].waitForExistence(timeout: 3))
+        app.buttons["Restore defaults"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3))
+    }
+
     func testAddSourceSheetShowsRecommendationsWithoutOpeningKeyboard() {
         tapTab(2, "recommended-sources-home")
         app.buttons["sources.add"].tap()

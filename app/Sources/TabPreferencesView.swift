@@ -26,6 +26,7 @@ struct TabPreferencesView: View {
                                 Button { state.settings.tabOrder = state.settings.visibleTabs.filter { $0 != id } } label: {
                                     Image(systemName: "minus.circle.fill").foregroundColor(.red)
                                 }.accessibilityLabel(L("Hide") + " " + title(id))
+                                    .accessibilityIdentifier("tabs.hide.\(id)")
                             } else { Image(systemName: "lock.fill").foregroundColor(.secondary) }
                         }
                     }.onMove { offsets, destination in
@@ -43,6 +44,7 @@ struct TabPreferencesView: View {
                                 tabs.insert(id, at: max(0, tabs.count - 1))
                                 state.settings.tabOrder = tabs
                             } label: { Label(title(id), systemImage: "plus.circle") }
+                                .accessibilityIdentifier("tabs.show.\(id)")
                         }
                     }
                 }
