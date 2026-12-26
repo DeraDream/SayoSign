@@ -56,6 +56,23 @@ struct FrameworkArchiveValidatorTest {
         try check([Entry(name: "Widget.framework/Widget", localName: "Evil.framework/Widget")], valid: false)
         try Data("not a zip".utf8).write(to: file)
         precondition((try? FrameworkArchiveValidator.validate(file)) == nil)
+
+        // Test a normal archive produced by the system zip utility as well as
+        // hand-built adversarial fixtures (including standard ZIP extra fields).
+        if FileManager.default.isExecutableFile(atPath: "/usr/bin/zip") {
+            let framework = folder.appendingPathComponent("Real.framework", isDirectory: true)
+            try FileManager.default.createDirectory(at: framework, withIntermediateDirectories: false)
+            try Data("fixture".utf8).write(to: framework.appendingPathComponent("Real"))
+            let real = folder.appendingPathComponent("Real.framework.zip")
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            process.currentDirectoryURL = folder
+            process.arguments = ["-qr", real.path, "Real.framework"]
+            try process.run(); process.waitUntilExit()
+            precondition(process.terminationStatus == 0)
+            let validated = try FrameworkArchiveValidator.validate(real)
+            precondition(validated == "Real.framework")
+        }
         print("Framework ZIP path, size, symlink, ZIP64 and ambiguity checks PASS")
     }
 }
