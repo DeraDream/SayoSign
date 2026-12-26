@@ -227,10 +227,11 @@ final class AppState: ObservableObject {
                 guard repo.bundleID.isEmpty || repo.bundleID.caseInsensitiveCompare(app.bundleID) == .orderedSame else {
                     throw SayoError(L("The IPA bundle ID does not match the source."))
                 }
-                if existing != nil && repo.bundleID.isEmpty {
+                if let existing, repo.bundleID.isEmpty,
+                   (existing.repoID != repo.sourceID || localApp(for: repo)?.id != existing.id) {
                     throw SayoError(L("Replacement was not confirmed. The original app was kept."))
                 }
-                let mismatch = !repo.version.isEmpty && SourceAction.resolve(local: repo.version, remote: app.version) != .redownload
+                let mismatch = (existing != nil && repo.bundleID.isEmpty) || (!repo.version.isEmpty && SourceAction.resolve(local: repo.version, remote: app.version) != .redownload)
                 let unexpectedDowngrade = existing.map {
                     confirmedID != $0.id && SourceAction.resolve(local: $0.version, remote: app.version).requiresConfirmation
                 } ?? false
@@ -395,9 +396,19 @@ final class AppState: ObservableObject {
         var updates: [String: RepoApp] = [:]
         for local in library {
             let key = local.bundleID.lowercased()
-            let candidates = sourceApps[key] ?? []
+            let preference = SourceUpdatePreferences.shared.preference(for: key)
+            guard !preference.ignored else { continue }
+            var candidates = sourceApps[key] ?? []
+            // GitHub releases have no declared bundle ID. Only an unambiguous
+            // previously imported app from that exact source can be associated.
+            if let source = sources.first(where: { $0.id == local.repoID }), source.apps.count == 1,
+               let candidate = source.apps.first, candidate.bundleID.isEmpty, localApp(for: candidate)?.id == local.id {
+                candidates.append(candidate)
+            }
             let matching = candidates.filter { $0.sourceID == local.repoID }
-            let choices = matching.isEmpty ? candidates : matching
+            // A pinned source is strict: never silently switch if it disappears.
+            let choices = preference.sourceID.map { id in candidates.filter { $0.sourceID == id } }
+                ?? (matching.isEmpty ? candidates : matching)
             updates[key] = choices.filter {
                 SourceAction.resolve(local: local.comparisonVersion(for: $0.sourceID), remote: $0.version) == .update
             }.max { UpdateStore.compareVersions($0.version, $1.version) < 0 }
@@ -409,11 +420,19 @@ final class AppState: ObservableObject {
     func availableUpdates(in apps: [RepoApp]) -> [RepoApp] {
         var remaining = libraryUpdates
         return apps.filter { app in
-            let key = app.bundleID.lowercased()
+            let key = (localApp(for: app)?.bundleID ?? app.bundleID).lowercased()
             guard remaining[key]?.id == app.id else { return false }
             remaining[key] = nil
             return true
         }
+    }
+
+    func localApp(for repo: RepoApp) -> LibraryApp? {
+        if !repo.bundleID.isEmpty { return localApp(repo.bundleID) }
+        guard let source = sources.first(where: { $0.id == repo.sourceID }), source.apps.count == 1,
+              let url = URL(string: source.url), GitHubSource(url) != nil else { return nil }
+        let matches = library.filter { $0.repoID == repo.sourceID }
+        return matches.count == 1 ? matches[0] : nil
     }
 
     func localApp(_ bundleID: String) -> LibraryApp? {
@@ -425,34 +444,13 @@ final class AppState: ObservableObject {
         guard !downloads.contains(where: { $0.url == url }) else { return }
         if let repo {
             guard !downloads.contains(where: { $0.matches(repo) }) else { return }
-            if let local = localApp(repo.bundleID),
+            if let local = localApp(for: repo),
                SourceAction.resolve(local: local.comparisonVersion(for: repo.sourceID), remote: repo.version).requiresConfirmation,
                confirmedID != local.id { return }
             failedDownloads.remove(repo.id)
         }
-        let task = DownloadTask(name: name, url: url, bundleID: repo?.bundleID ?? "")
-        downloads.append(task)
-        defer { downloads.removeAll { $0.id == task.id } }
         do {
-            let file = try await Downloader.download(url) { [weak self] received, expected in
-                Task { @MainActor in
-                    guard let self, let i = self.downloads.firstIndex(where: { $0.id == task.id }),
-                          !self.downloads[i].importing, received >= self.downloads[i].received else { return }
-                    var current = self.downloads[i]
-                    current.received = received
-                    current.expected = expected
-                    current.progress = expected > 0 ? min(1, Double(received) / Double(expected)) : 0
-                    self.downloads[i] = current
-                }
-            }
-            defer { try? Paths.fm.removeItem(at: file) }
-            guard let i = downloads.firstIndex(where: { $0.id == task.id }) else { return }
-            var importing = task
-            importing.importing = true
-            downloads[i] = importing
-            try await unpack(file, source: url.host ?? "web", taskID: task.id, repo: repo, confirmedID: confirmedID)
-        } catch is CancellationError {
-            return
+            try BackgroundDownloads.shared.start(url: url, name: name, repo: repo, confirmedID: confirmedID)
         } catch {
             if let repo { failedDownloads.insert(repo.id) }
             show(error.localizedDescription)
@@ -615,7 +613,12 @@ final class AppState: ObservableObject {
         }
         let id = original?.id ?? UUID()
         func checkDuplicate() throws {
-            if sources.contains(where: { $0.id != id && $0.url == url.absoluteString }) {
+            if sources.contains(where: { source in
+                guard source.id != id else { return false }
+                if source.url == url.absoluteString { return true }
+                guard let lhs = GitHubSource(url), let existing = URL(string: source.url), let rhs = GitHubSource(existing) else { return false }
+                return lhs.owner.caseInsensitiveCompare(rhs.owner) == .orderedSame && lhs.repository.caseInsensitiveCompare(rhs.repository) == .orderedSame
+            }) {
                 throw SayoError(L("Source already added"))
             }
         }

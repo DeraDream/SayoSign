@@ -148,6 +148,7 @@ enum RepoParser {
     }
 
     static func fetch(_ url: URL, id: UUID) async throws -> RepoSource {
+        if let github = GitHubSource(url) { return try await github.fetch(url: url, id: id) }
         let req = sourceRequest(url)
         let (data, resp) = try await URLSession.shared.data(for: req)
         if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) { throw SayoError("HTTP \(h.statusCode)") }

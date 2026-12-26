@@ -724,3 +724,49 @@
 "Recommended sources" = "推荐软件源";
 "Added" = "已添加";
 "Third-party sources. Review their contents before adding." = "以下为第三方软件源，添加前请自行确认其内容。";
+
+/* Signing presets, plugin library and update preferences */
+"Signing presets" = "签名预设";
+"Preset name" = "预设名称";
+"Save signing preset" = "保存签名预设";
+"Save current options" = "保存当前选项";
+"Apply" = "应用";
+"Enter a preset name" = "请输入预设名称";
+"Presets could not be read; the original file was preserved." = "无法读取预设，原始文件已保留。";
+"Presets contain general options only, not certificates, app identity, plugins or permissions." = "预设只包含通用选项，不包含证书、应用身份、插件或权限。";
+"Update preferences" = "更新偏好";
+"Resume update checks" = "恢复更新检查";
+"Ignore updates" = "忽略更新";
+"Automatic source" = "自动选择来源";
+"Plugin library" = "插件库";
+"No saved plugins. Import a .dylib, .deb or .framework." = "暂无已保存的插件。请导入 .dylib、.deb 或 .framework。";
+"Manage or remove saved plugins in Manage storage. Plugins can be selected on the signing screen." = "可在存储管理中管理或删除插件，并在签名界面选择插件。";
+
+/* Batch signing and background downloads */
+"Batch signing" = "批量签名";
+"Batch signing uses the selected certificate and general preset options. App-specific settings and plugins are not copied. Signed files are not installed automatically." = "批量签名使用当前证书和通用预设，不复制应用专属设置或插件；签名后不会自动安装。";
+"Defaults" = "默认设置";
+"Stop after current app" = "当前应用完成后停止";
+"Sign all" = "全部签名";
+"Retry failed and remaining" = "重试失败及未处理的应用";
+"Sign selected (%d)" = "签名所选应用（%d）";
+"Pause" = "暂停";
+"Resume" = "继续";
+"Paused" = "已暂停";
+"Ready" = "准备导入";
+"Failed" = "失败";
+"Download failed" = "下载失败";
+"Download interrupted. Retry to continue." = "下载已中断，请重试。";
+"Download history could not be read; the original file was preserved." = "无法读取下载记录，原始文件已保留。";
+"Uncategorized" = "未分类";
+"Folder" = "文件夹";
+"Version label" = "版本标签";
+"Plugin details" = "插件详情";
+"Delete this plugin?" = "删除此插件？";
+"This plugin is in use by signing history or an active task." = "此插件正在被签名历史或任务使用。";
+
+/* GitHub sources and Live Activities */
+"Works with AltStore, SideStore, Feather and ESign repositories, or public GitHub repositories with a single IPA per release." = "支持 AltStore、SideStore、Feather、ESign 软件源，以及每个版本包含单个 IPA 的公开 GitHub 仓库。";
+"GitHub release contains multiple IPA files; use a normal repository source instead." = "GitHub 版本包含多个 IPA，无法确定要使用的应用；请使用普通软件源。";
+"No stable GitHub releases with an IPA were found." = "未找到包含 IPA 的 GitHub 稳定版本。";
+"Cancelled" = "已取消";

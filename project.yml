@@ -6,8 +6,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.4.19"
-    CURRENT_PROJECT_VERSION: "25"
+    MARKETING_VERSION: "1.5.0"
+    CURRENT_PROJECT_VERSION: "26"
     SWIFT_VERSION: "5.0"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
@@ -21,6 +21,7 @@ targets:
     platform: iOS
     sources:
       - path: app/Sources
+      - path: app/Shared
       - path: app/Resources
       - path: core/src
         excludes:
@@ -45,6 +46,7 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
         UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
@@ -107,6 +109,29 @@ targets:
       - target: CydiaSubstrate
         embed: true
         link: false
+      - target: SayoDownloadWidget
+        embed: true
+  SayoDownloadWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.1"
+    sources:
+      - path: app/DownloadWidget
+      - path: app/Shared
+    info:
+      path: app/Generated/DownloadWidget-Info.plist
+      properties:
+        CFBundleDisplayName: SayoSign Downloads
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.murk.sayosign.downloadwidget
+        PRODUCT_NAME: SayoDownloadWidget
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
   CydiaSubstrate:
     type: framework
     platform: iOS

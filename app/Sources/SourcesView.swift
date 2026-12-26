@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SourcesView: View {
+    @ObservedObject private var updatePreferences = SourceUpdatePreferences.shared
     @Environment(\.sayoAccent) private var accent
     @EnvironmentObject var state: AppState
     @State private var adding = false
@@ -136,7 +137,7 @@ private struct RepoAppRow: View {
 
     private var metadata: String {
         var values = [String]()
-        if updateSource != nil, let local = state.localApp(app.bundleID) { values.append(local.version + " → " + app.version) }
+        if updateSource != nil, let local = state.localApp(for: app) { values.append(local.version + " → " + app.version) }
         else if !app.version.isEmpty { values.append("v" + app.version) }
         if app.size > 0 { values.append(formatSize(app.size)) }
         return values.isEmpty ? app.developer : values.joined(separator: " · ")

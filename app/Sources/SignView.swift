@@ -46,6 +46,9 @@ struct SignView: View {
     @State private var setup = false
 
     @ObservedObject private var store = SigningStore.shared
+    @ObservedObject private var presetStore = SigningPresetStore.shared
+    @State private var showPresetName = false
+    @State private var presetName = ""
     @State private var packing = SigningConfiguration()
     @State private var package = PackageDraft()
     @State private var editor: PackageEditor.Page?
@@ -160,6 +163,22 @@ struct SignView: View {
                 PackageEditor(page: page, app: state.appURL(app), draft: $package)
             }
             .sheet(isPresented: $checks) { preflight }
+            .sheet(isPresented: $showPresetName) {
+                NavigationView {
+                    Form {
+                        TextField(L("Preset name"), text: $presetName)
+                        Text(L("Presets contain general options only, not certificates, app identity, plugins or permissions."))
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    .navigationTitle(L("Save signing preset"))
+                    .navigationBarItems(leading: Button(L("Cancel")) { showPresetName = false }, trailing: Button(L("Save")) {
+                        do {
+                            try presetStore.save(name: presetName, configuration: snapshot)
+                            showPresetName = false
+                        } catch { notice = error.localizedDescription; showPresetName = false }
+                    })
+                }.navigationViewStyle(.stack)
+            }
             .onAppear { initialize() }
             .onChange(of: cert?.profile.appID) { _ in updateDefaultBundleChoice() }
             .onDisappear { answerRisk(false) }
@@ -213,6 +232,7 @@ struct SignView: View {
             } else {
                 Menu {
                     historyMenu
+                    presetMenu
                     if basicChanged || packagingChanged || advancedCount > 0 || cert?.id != state.selectedCertificate?.id {
                         Button(L("Reset all settings"), role: .destructive) { reset = .all }
                     }
@@ -1135,6 +1155,30 @@ private extension SignView {
 
     var history: [SigningRecord] {
         store.historyMode == 2 ? [] : store.history.filter { $0.originalID == app.bundleID }
+    }
+
+    var presetMenu: some View {
+        Menu(L("Signing presets")) {
+            Button(L("Save current options")) { presetName = ""; showPresetName = true }
+            if presetStore.unreadable {
+                Text(L("Presets could not be read; the original file was preserved."))
+            }
+            ForEach(presetStore.presets) { preset in
+                Menu(preset.name) {
+                    Button(L("Apply")) {
+                        let options = preset.applying(to: snapshot)
+                        removeWatch = options.removeWatch; removeSchemes = options.removeSchemes
+                        fileSharing = options.fileSharing; extensionMode = options.effectiveExtensionMode
+                        extensionProfiles = [:]
+                        packing.compression = options.compression; packing.smartCompression = options.smartCompression
+                        packing.install = options.install
+                    }
+                    Button(L("Delete"), role: .destructive) {
+                        do { try presetStore.remove(preset.id) } catch { notice = error.localizedDescription }
+                    }
+                }
+            }
+        }
     }
 
     var historyMenu: some View {

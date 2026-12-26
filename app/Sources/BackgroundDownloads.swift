@@ -1,0 +1,206 @@
+import Foundation
+import UIKit
+
+struct BackgroundDownload: Codable, Identifiable {
+    enum Status: String, Codable { case downloading, paused, ready, importing, failed }
+    var id: UUID
+    var name: String
+    var url: URL
+    var repo: RepoApp?
+    var confirmedID: UUID?
+    var status: Status
+    var received: Int64 = 0
+    var expected: Int64 = 0
+    var error: String?
+}
+
+/// A stable background session and durable manifest allow iOS to reconnect after
+/// suspension or relaunch. Completed files live outside the temporary work tree.
+@MainActor
+final class BackgroundDownloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
+    static let shared = BackgroundDownloads()
+    static let identifier = "dev.murk.sayosign.downloads"
+    @Published private(set) var records: [BackgroundDownload] = []
+    private var tasks: [UUID: URLSessionDownloadTask] = [:]
+    private var importing = Set<UUID>()
+    private var pausing = Set<UUID>()
+    private var completion: (() -> Void)?
+    private var unreadable = false
+    private var root: URL { Paths.dir("Downloads") }
+    private var manifest: URL { root.appendingPathComponent("manifest.json") }
+    private func payload(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString + ".ipa") }
+    private func resumeFile(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString + ".resume") }
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.background(withIdentifier: Self.identifier)
+        config.sessionSendsLaunchEvents = true
+        return URLSession(configuration: config, delegate: self, delegateQueue: .main)
+    }()
+
+    private override init() {
+        super.init()
+        if FileManager.default.fileExists(atPath: manifest.path) {
+            do { records = try JSONDecoder().decode([BackgroundDownload].self, from: Data(contentsOf: manifest)) }
+            catch { unreadable = true }
+        }
+        session.getAllTasks { [weak self] all in
+            DispatchQueue.main.async { self?.recover(all) }
+        }
+    }
+
+    private func persist() throws {
+        guard !unreadable else { throw SayoError(L("Download history could not be read; the original file was preserved.")) }
+        try JSONEncoder().encode(records).write(to: manifest, options: .atomic)
+    }
+    private func index(_ id: UUID) -> Int? { records.firstIndex { $0.id == id } }
+    private func saveOrReport() {
+        do { try persist() } catch { AppState.shared.show(error.localizedDescription) }
+        DownloadActivityCoordinator.shared.sync(records, force: true)
+    }
+
+    func start(url: URL, name: String, repo: RepoApp?, confirmedID: UUID?) throws {
+        guard !unreadable else { throw SayoError(L("Download history could not be read; the original file was preserved.")) }
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { throw SayoError(L("Invalid URL")) }
+        guard !records.contains(where: { item in
+            guard item.status != .failed else { return false }
+            if item.url == url { return true }
+            if let repo, repo.bundleID.isEmpty, item.repo?.sourceID == repo.sourceID { return true }
+            guard let bundle = repo?.bundleID, !bundle.isEmpty, let other = item.repo?.bundleID else { return false }
+            return other.caseInsensitiveCompare(bundle) == .orderedSame
+        }) else { return }
+        let item = BackgroundDownload(id: UUID(), name: name, url: url, repo: repo, confirmedID: confirmedID, status: .downloading)
+        records.insert(item, at: 0)
+        do { try persist() } catch { records.removeAll { $0.id == item.id }; throw error }
+        launch(item.id)
+    }
+
+    private func launch(_ id: UUID) {
+        guard let i = index(id), tasks[id] == nil else { return }
+        var request = URLRequest(url: records[i].url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("SayoSign/1.0", forHTTPHeaderField: "User-Agent")
+        let data = try? Data(contentsOf: resumeFile(id))
+        let task = data.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: request)
+        if data != nil { try? FileManager.default.removeItem(at: resumeFile(id)) }
+        task.taskDescription = id.uuidString
+        tasks[id] = task
+        records[i].status = .downloading; records[i].error = nil
+        saveOrReport()
+        task.resume()
+    }
+
+    func pause(_ id: UUID) {
+        guard let i = index(id), let task = tasks[id], records[i].status == .downloading else { return }
+        pausing.insert(id)
+        records[i].status = .paused; saveOrReport()
+        task.cancel { [weak self] data in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let data { try? data.write(to: self.resumeFile(id), options: .atomic) }
+                self.tasks[id] = nil
+                self.pausing.remove(id)
+                self.objectWillChange.send()
+            }
+        }
+    }
+    func resume(_ id: UUID) {
+        guard let i = index(id), [.paused, .failed].contains(records[i].status), tasks[id] == nil, !pausing.contains(id) else { return }
+        if FileManager.default.fileExists(atPath: payload(id).path) {
+            records[i].status = .ready; saveOrReport(); importReady(id)
+        } else { launch(id) }
+    }
+    func remove(_ id: UUID) {
+        guard let i = index(id), records[i].status != .importing, !pausing.contains(id) else { return }
+        tasks.removeValue(forKey: id)?.cancel()
+        DownloadActivityCoordinator.shared.end(id, status: L("Cancelled"))
+        records.remove(at: i); saveOrReport()
+        try? FileManager.default.removeItem(at: payload(id))
+        try? FileManager.default.removeItem(at: resumeFile(id))
+    }
+
+    private func recover(_ all: [URLSessionTask]) {
+        for task in all {
+            guard let download = task as? URLSessionDownloadTask, let description = task.taskDescription,
+                  let id = UUID(uuidString: description), index(id) != nil else { continue }
+            tasks[id] = download
+            if let i = index(id), records[i].status == .paused {
+                // A termination can interrupt pause before its resume token is saved.
+                records[i].status = .downloading
+                pause(id)
+            }
+        }
+        for i in records.indices {
+            let id = records[i].id
+            if FileManager.default.fileExists(atPath: payload(id).path) { records[i].status = .ready }
+            else if records[i].status == .downloading && tasks[id] == nil {
+                records[i].status = .failed; records[i].error = L("Download interrupted. Retry to continue.")
+            } else if records[i].status == .importing { records[i].status = .failed }
+        }
+        saveOrReport()
+        for record in records where record.status == .ready { importReady(record.id) }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard let id = downloadTask.taskDescription.flatMap(UUID.init(uuidString:)), let i = index(id) else { return }
+        records[i].received = totalBytesWritten; records[i].expected = totalBytesExpectedToWrite
+        DownloadActivityCoordinator.shared.sync(records)
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let id = downloadTask.taskDescription.flatMap(UUID.init(uuidString:)), let i = index(id),
+              records[i].status != .paused, records[i].status != .importing else { return }
+        guard let response = downloadTask.response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+            records[i].status = .failed; records[i].error = L("Download failed")
+            try? FileManager.default.removeItem(at: resumeFile(id))
+            saveOrReport(); return
+        }
+        do {
+            try FileManager.default.moveItem(at: location, to: payload(id))
+            records[i].status = .ready; saveOrReport()
+            importReady(id)
+        } catch { records[i].status = .failed; records[i].error = error.localizedDescription; saveOrReport() }
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let id = task.taskDescription.flatMap(UUID.init(uuidString:)), let i = index(id) else { return }
+        tasks[id] = nil
+        guard let error, records[i].status == .downloading else { return }
+        let ns = error as NSError
+        if let data = ns.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+            try? data.write(to: resumeFile(id), options: .atomic)
+        } else {
+            // An invalid or expired resume token must not trap the user in a retry loop.
+            try? FileManager.default.removeItem(at: resumeFile(id))
+        }
+        records[i].status = .failed; records[i].error = error.localizedDescription; saveOrReport()
+    }
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        completion?(); completion = nil
+    }
+    func handleEvents(_ completion: @escaping () -> Void) { self.completion = completion }
+
+    private func importReady(_ id: UUID) {
+        guard let i = index(id), records[i].status == .ready, importing.insert(id).inserted else { return }
+        let record = records[i]
+        records[i].status = .importing; saveOrReport()
+        Task {
+            defer { importing.remove(id) }
+            let task = DownloadTask(name: record.name, importing: true)
+            AppState.shared.downloads.append(task)
+            defer { AppState.shared.downloads.removeAll { $0.id == task.id } }
+            do {
+                try await AppState.shared.unpack(payload(id), source: record.url.host ?? "web", taskID: task.id,
+                                                 repo: record.repo, confirmedID: record.confirmedID, validateDownload: true)
+                DownloadActivityCoordinator.shared.end(id, status: L("Imported"))
+                if let i = index(id) { records.remove(at: i); saveOrReport() }
+                try? FileManager.default.removeItem(at: payload(id))
+                try? FileManager.default.removeItem(at: resumeFile(id))
+            } catch {
+                if let i = index(id) { records[i].status = .failed; records[i].error = error.localizedDescription; saveOrReport() }
+            }
+        }
+    }
+}
+
+final class BackgroundDownloadAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        guard identifier == BackgroundDownloads.identifier else { completionHandler(); return }
+        BackgroundDownloads.shared.handleEvents(completionHandler)
+    }
+}

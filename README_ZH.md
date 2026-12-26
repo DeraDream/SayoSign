@@ -34,6 +34,14 @@
 - **Safari 网页扩展。** 使用导入的 P12 签名时，“自动”和“保留应用扩展”优先匹配独立描述文件。如果应用只含一个 Safari 网页扩展且没有独立匹配项，可以与主应用共用同一份指定 App ID 的描述文件。两者保留不同的 Bundle ID，共用签名身份、钥匙串访问权限和已选的授权 App Group。此方式不会授予原包未获授权的 App Group，能否安装仍由 iOS 判定。
 - **界面。** 全新“Ink & Ribbon”高级设计，采用多层质感表面，iOS 26+ 支持 Liquid Glass，提供浅色 / 深色 / 跟随系统主题，以及 12 种语言（含阿拉伯语 RTL）。
 
+## 📦 GitHub 仓库与下载实时活动
+
+软件源中可以直接添加公开仓库地址，例如 `https://github.com/owner/repository`。SayoSign 读取 GitHub Releases 中的稳定版本和 IPA；最新可用版本必须只有一个 IPA，包含多个 IPA 的仓库请改用普通软件源。GitHub API 的访问限制或网络错误会显示为刷新失败，已有软件源缓存不会被覆盖。
+
+GitHub Release 本身不提供 IPA 的 Bundle ID。首次导入时会读取 IPA 中的实际身份；更新时仅关联已从该仓库导入的唯一应用，并在替换前要求确认。软件源提供者及其 IPA 仍需自行信任和核验。
+
+在支持的设备上，iOS 16.1 及以上可以在锁屏和灵动岛查看后台下载状态。实时活动需要系统允许、应用包含并正确签名下载小组件扩展；iOS 15 继续使用应用内进度。实时活动仅展示下载，不保证进程或签名任务持续后台运行。
+
 ## 🍎 2026 年的 Apple ID 与 Anisette
 
 自 2026 年 10 月中旬起，Apple 拒绝基于 **Android** 库的 Anisette 数据（出现 `-80045`、HTTP `503`、`401`）。SayoSign 1.1 支持 **Anisette v3** 协议，每个请求都使用服务器自己的 client info，默认使用基于 Mac 的服务器，并可在 **设置 → Anisette 服务器 → 检查服务器** 查看状态。桌面版 **[SayoSign Desktop](https://github.com/murk-sus/SayoSign-Desktop)** 可在电脑上运行 Anisette 服务器，iPhone 扫码即可使用。

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import UIKit
 
 struct SayoSignApp: App {
+    @UIApplicationDelegateAdaptor(BackgroundDownloadAppDelegate.self) private var downloadDelegate
     @StateObject private var state = AppState.shared
     @StateObject private var certImport = CertificateImportCoordinator.shared
     @ObservedObject private var localization = LocalizationManager.shared
@@ -50,6 +51,7 @@ private struct AppShell: View {
             }
         }
         .task {
+            _ = BackgroundDownloads.shared
             await UpdateStore.shared.checkIfNeeded()
         }
         .onAppear {
@@ -153,6 +155,7 @@ struct RootView: View {
         }
         .onChange(of: phase) { p in
             if p == .active {
+                DownloadActivityCoordinator.shared.sync(BackgroundDownloads.shared.records, force: true)
                 Task { await state.scanInbox() }
                 Task { await state.refreshSources() }
                 Task { await UpdateStore.shared.checkIfNeeded() }

@@ -6,7 +6,14 @@ struct LibraryView: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject private var updates = UpdateStore.shared
     @ObservedObject private var wireless = WirelessTransfer.shared
+    @ObservedObject private var updatePreferences = SourceUpdatePreferences.shared
+    @ObservedObject private var backgroundDownloads = BackgroundDownloads.shared
     @State private var showWireless = false
+    @State private var showPlugins = false
+    @State private var selectingBatch = false
+    @State private var selectedBatch = Set<UUID>()
+    @State private var batchApps: [LibraryApp] = []
+    @State private var showBatch = false
     @State private var urlPrompt = false
     @State private var urlText = ""
     @State private var segment = 0
@@ -58,6 +65,8 @@ struct LibraryView: View {
             .navigationBarHidden(true)
             .hideSystemTabBar()
             .sheet(isPresented: $showUpdates) { UpdatesView() }
+            .sheet(isPresented: $showPlugins) { PluginLibraryView() }
+            .sheet(isPresented: $showBatch) { BatchSigningView(apps: batchApps).environmentObject(state) }
             .fullScreenCover(isPresented: $showWireless) { WirelessTransferView() }
             .sheet(isPresented: $urlPrompt) {
                 DownloadURLSheet(urlText: $urlText) { url in
@@ -85,6 +94,8 @@ struct LibraryView: View {
         BrandHeader(compact: true, trailing: AnyView(
             Menu {
                 Button { beginImport() } label: { Label(L("Import from Files"), systemImage: "folder") }
+                Button { showPlugins = true } label: { Label(L("Plugin library"), systemImage: "puzzlepiece.extension") }
+                Button { segment = 0; selectedBatch.removeAll(); selectingBatch = true } label: { Label(L("Batch signing"), systemImage: "checklist") }
                 Button { urlPrompt = true } label: { Label(L("Download from URL"), systemImage: "link") }
                 Button { showWireless = true } label: { Label(L("Wireless transfer"), systemImage: "wifi") }
                     .accessibilityIdentifier("library.wireless")
@@ -138,8 +149,19 @@ struct LibraryView: View {
                 (L("Imported"), imported.count), (L("Signed apps"), signed.count)
             ])
             SearchField(text: $search, placeholder: L("Search apps"))
+            if selectingBatch && segment == 0 {
+                HStack {
+                    Button(L("Cancel")) { selectingBatch = false; selectedBatch.removeAll() }
+                    Spacer()
+                    Button(LF("Sign selected (%d)", selectedBatch.count)) {
+                        batchApps = state.library.filter { selectedBatch.contains($0.id) }
+                        selectingBatch = false; showBatch = true
+                    }.disabled(selectedBatch.isEmpty)
+                }.padding(12).sayoSurface()
+            }
+            ForEach(backgroundDownloads.records) { BackgroundDownloadRow(record: $0) }
             ForEach(state.downloads) { DownloadCard(task: $0) }
-            if segment == 0 && imported.isEmpty && state.downloads.isEmpty {
+            if segment == 0 && imported.isEmpty && state.downloads.isEmpty && backgroundDownloads.records.isEmpty {
                 EmptyLibraryView(searching: !search.isEmpty) { beginImport() } secondary: { state.tab = 2 }
             } else if segment == 1 && signed.isEmpty && search.isEmpty {
                 EmptySignedView(hasLibrary: !state.library.isEmpty) {
@@ -151,7 +173,18 @@ struct LibraryView: View {
                 LazyVStack(spacing: 0) {
                     if segment == 0 {
                         ForEach(imported) { app in
-                            appRow(.imported(app), showID: counts[app.name] != 1, update: available[app.bundleID.lowercased()])
+                            if selectingBatch {
+                                Button {
+                                    if selectedBatch.contains(app.id) { selectedBatch.remove(app.id) } else { selectedBatch.insert(app.id) }
+                                } label: {
+                                    HStack {
+                                        Image(systemName: selectedBatch.contains(app.id) ? "checkmark.circle.fill" : "circle")
+                                        Text(app.name); Spacer(); Text(app.version).foregroundColor(.secondary)
+                                    }.padding(14).contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            } else {
+                                appRow(.imported(app), showID: counts[app.name] != 1, update: available[app.bundleID.lowercased()])
+                            }
                             if app.id != imported.last?.id { DividerSoft().padding(.leading, 72) }
                         }
                     } else {
@@ -181,6 +214,28 @@ struct LibraryView: View {
                 Divider()
                 switch entry {
                 case .imported(let app):
+                    if !app.bundleID.isEmpty {
+                        Menu(L("Update preferences")) {
+                            let preference = updatePreferences.preference(for: app.bundleID)
+                            Button(preference.ignored ? L("Resume update checks") : L("Ignore updates")) {
+                                var value = preference; value.ignored.toggle()
+                                updatePreferences.set(value, for: app.bundleID)
+                            }
+                            Button(L("Automatic source")) {
+                                var value = preference; value.sourceID = nil
+                                updatePreferences.set(value, for: app.bundleID)
+                            }
+                            ForEach(state.sources.filter { source in source.apps.contains { $0.bundleID.caseInsensitiveCompare(app.bundleID) == .orderedSame } }) { source in
+                                Button {
+                                    var value = preference; value.sourceID = source.id
+                                    updatePreferences.set(value, for: app.bundleID)
+                                } label: {
+                                    if preference.sourceID == source.id { Label(source.name, systemImage: "checkmark") }
+                                    else { Text(source.name) }
+                                }
+                            }
+                        }
+                    }
                     Button { Task { await state.addUnsigned(app) } } label: {
                         Label(L("Install without re-signing"), systemImage: "arrow.down.app")
                     }

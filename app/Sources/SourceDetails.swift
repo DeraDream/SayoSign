@@ -50,17 +50,30 @@ struct SourceInfoSheet: View {
 
 struct SourceDownloadButton: View {
     @EnvironmentObject private var state: AppState
+    @ObservedObject private var backgroundDownloads = BackgroundDownloads.shared
     let app: RepoApp
     var detail = false
     var history = false
     @State private var confirmation: LibraryApp?
 
     var body: some View {
-        let local = state.localApp(app.bundleID)
+        let local = state.localApp(for: app)
         let action = SourceAction.resolve(local: local?.comparisonVersion(for: app.sourceID), remote: app.version)
         let title = L(state.failedDownloads.contains(app.id) ? "Retry" : action.rawValue)
         Group {
-            if let task = state.downloads.first(where: { $0.matches(app) && (!history || $0.url?.absoluteString == app.downloadURL) }) {
+            if let record = backgroundDownloads.records.first(where: { record in
+                ((!app.bundleID.isEmpty && record.repo?.bundleID.caseInsensitiveCompare(app.bundleID) == .orderedSame)
+                    || (app.bundleID.isEmpty && record.repo?.sourceID == app.sourceID)
+                    || record.url.absoluteString == app.downloadURL)
+                    && (!history || record.url.absoluteString == app.downloadURL)
+            }) {
+                Button {
+                    if record.status == .paused || record.status == .failed { backgroundDownloads.resume(record.id) }
+                    else { state.tab = 0 }
+                } label: {
+                    Text(L(record.status == .failed ? "Retry" : record.status == .paused ? "Resume" : "Downloading"))
+                }.buttonStyle(DownloadButtonStyle(detail: detail))
+            } else if let task = state.downloads.first(where: { $0.matches(app) && (!history || $0.url?.absoluteString == app.downloadURL) }) {
                 if detail {
                     VStack(spacing: 8) {
                         Text(task.status + (task.determinate ? " · " + task.percentage : ""))
@@ -394,7 +407,7 @@ struct SourceURLSheet: View {
                                         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
                                 )
                         }
-                        Text(L("Works with AltStore, SideStore, Feather and ESign repositories."))
+                        Text(L("Works with AltStore, SideStore, Feather and ESign repositories, or public GitHub repositories with a single IPA per release."))
                             .font(SayoType.caption)
                             .foregroundColor(Theme.textTertiary)
                         if let errorMessage {
