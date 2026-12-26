@@ -964,6 +964,7 @@ struct SignView: View {
                 }
             }
             report.finish(success: true)
+            pluginMetadata.markUsed(tweaks)
             progress = 1
             done = result
             state.show(LF("%@ is signed", result.name))

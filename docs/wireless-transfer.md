@@ -1,4 +1,4 @@
-# Wireless transfer (first version)
+# Wireless transfer
 
 ## Entry points
 
@@ -15,14 +15,18 @@ that address, not the access code.
 
 ## Scope and limits
 
-- Wi-Fi IPv4 (`en0`) only. No cellular, VPN listener, WebDAV, filesystem browser,
+- Wi-Fi IPv4 (`en0`) only. No cellular, VPN listener, WebDAV, arbitrary filesystem browser,
   certificate export, or automatic signing/installation.
-- IPA only, at most 4 GiB per file. The browser queues at most 20 pending files.
+- IPA, DEB and DYLIB, at most 4 GiB per file. The browser queues at most 20 pending files.
+  Framework directories cannot currently be transferred via the browser.
+- Authenticated browsers can see a snapshot of imported app metadata and download
+  allowlisted signed IPAs. The snapshot is taken when the service starts; restart
+  it to refresh. No certificates, pairing records or arbitrary paths are exposed.
 - One upload/import at a time; other clients receive a busy response.
-- Raw upload bytes stream to a generated temporary path in 64 KiB chunks. The
-  user-supplied filename is display metadata, never a destination path.
-- Import uses the existing unzip/library commit path, with strict IPA metadata
-  validation. A successful HTTP upload means **importing**, not **imported**.
+- Raw upload bytes stream in 64 KiB chunks to a generated staging directory.
+  The decoded filename is validated as a single path component before use.
+- IPA import uses the existing unzip/library commit path, with strict metadata
+  validation; DEB and DYLIB files are copied to the plugin asset library. A successful HTTP upload means **importing**, not **imported**.
   Browser polling only shows success after the library commit succeeds.
 - Keep SayoSign in the foreground. iOS background time is finite; no silent audio
   or claim of unlimited background execution is used. Wi-Fi/address changes and
@@ -66,7 +70,7 @@ npm install --prefix /tmp/sayosign-web-tests jsdom
 NODE_PATH=/tmp/sayosign-web-tests/node_modules node tests/wireless_web_test.cjs
 ```
 
-An XCUITest checks that both entry points open the same off-by-default interface.
+An XCUITest checks that both entry points open and close the same off-by-default interface.
 Device testing is still required for Network.framework and local-network privacy:
 
 1. Open both entry points without enabling: no address or access code is shown.

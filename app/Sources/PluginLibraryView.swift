@@ -14,29 +14,44 @@ struct PluginLibraryView: View {
     @State private var group = ""
     @State private var version = ""
     @State private var package = ""
+    @State private var favorite = false
+    @State private var filter = 0
     @State private var deleting: URL?
     @State private var inspection: PluginInspection?
     @State private var inspectionError: String?
     @State private var duplicatesMessage: String?
     @State private var checkingDuplicates = false
 
+    private var visiblePlugins: [URL] {
+        let selected = plugins.filter { file in
+            let item = metadata.values[SigningAssets.key(file)]
+            return filter == 0 || (filter == 1 && item?.favorite == true) || (filter == 2 && item?.lastUsed != nil)
+        }
+        if filter == 2 {
+            return selected.sorted { (metadata.values[SigningAssets.key($0)]?.lastUsed ?? .distantPast) > (metadata.values[SigningAssets.key($1)]?.lastUsed ?? .distantPast) }
+        }
+        return selected
+    }
     private var groups: [String] {
-        Array(Set(plugins.map { metadata.values[SigningAssets.key($0)]?.group ?? "" })).sorted()
+        Array(Set(visiblePlugins.map { metadata.values[SigningAssets.key($0)]?.group ?? "" })).sorted()
     }
 
     var body: some View {
         NavigationView {
             List {
+                Picker(L("Plugin library"), selection: $filter) {
+                    Text(L("All")).tag(0); Text(L("Favorites")).tag(1); Text(L("Recent")).tag(2)
+                }.pickerStyle(.segmented)
                 if plugins.isEmpty {
                     Text(L("No saved plugins. Import a .dylib, .deb or .framework."))
                         .foregroundColor(.secondary)
                 }
                 ForEach(groups, id: \.self) { group in
                     Section(header: Text(group.isEmpty ? L("Uncategorized") : group)) {
-                        ForEach(plugins.filter { (metadata.values[SigningAssets.key($0)]?.group ?? "") == group }, id: \.self) { plugin in
+                        ForEach(visiblePlugins.filter { (metadata.values[SigningAssets.key($0)]?.group ?? "") == group }, id: \.self) { plugin in
                             Button {
                                 let item = metadata.values[SigningAssets.key(plugin)] ?? PluginMetadata()
-                                self.group = item.group; version = item.version; package = item.package ?? ""; editing = plugin
+                                self.group = item.group; version = item.version; package = item.package ?? ""; favorite = item.favorite == true; editing = plugin
                                 inspection = nil; inspectionError = nil; duplicatesMessage = nil
                                 Task {
                                     do {
@@ -74,6 +89,7 @@ struct PluginLibraryView: View {
                             let count = SigningStore.shared.history.filter { $0.config.plugins.contains(SigningAssets.key(file)) }.count
                             HStack { Text(L("Used in signing history")); Spacer(); Text(String(count)) }
                         }
+                        Toggle(L("Favorite"), isOn: $favorite)
                         TextField(L("Folder"), text: $group)
                         TextField(L("Plugin package"), text: $package)
                         TextField(L("Version label"), text: $version)
@@ -117,7 +133,12 @@ struct PluginLibraryView: View {
                     .navigationBarItems(leading: Button(L("Cancel")) { editing = nil }, trailing: Button(L("Save")) {
                         if let editing {
                             let name = package.trimmingCharacters(in: .whitespacesAndNewlines)
-                            metadata.update(SigningAssets.key(editing), metadata: PluginMetadata(group: group.trimmingCharacters(in: .whitespacesAndNewlines), version: version.trimmingCharacters(in: .whitespacesAndNewlines), package: name.isEmpty ? nil : name))
+                            var item = metadata.values[SigningAssets.key(editing)] ?? PluginMetadata()
+                            item.group = group.trimmingCharacters(in: .whitespacesAndNewlines)
+                            item.version = version.trimmingCharacters(in: .whitespacesAndNewlines)
+                            item.package = name.isEmpty ? nil : name
+                            item.favorite = favorite
+                            metadata.update(SigningAssets.key(editing), metadata: item)
                         }
                         editing = nil
                     })

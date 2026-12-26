@@ -72,6 +72,11 @@ final class SigningPresetTests: XCTestCase {
         let loaded = PluginMetadataStore(defaults: defaults).values["Tweaks/example.dylib"]
         XCTAssertEqual(loaded?.group, "Games")
         XCTAssertEqual(loaded?.version, "1.2")
+        let old = Data(#"{"group":"Games","version":"1.2"}"#.utf8)
+        let migrated = try JSONDecoder().decode(PluginMetadata.self, from: old)
+        XCTAssertNil(migrated.package)
+        XCTAssertNil(migrated.favorite)
+        XCTAssertNil(migrated.lastUsed)
     }
 
     func testUpdatePreferencesPersistCaseInsensitively() throws {

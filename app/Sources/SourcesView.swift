@@ -130,7 +130,7 @@ struct SourcesView: View {
     }
 }
 
-private struct RepoAppRow: View {
+struct RepoAppRow: View {
     @EnvironmentObject var state: AppState
     let app: RepoApp
     let updateSource: String?
