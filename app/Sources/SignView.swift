@@ -47,6 +47,7 @@ struct SignView: View {
 
     @ObservedObject private var store = SigningStore.shared
     @ObservedObject private var presetStore = SigningPresetStore.shared
+    @ObservedObject private var pluginMetadata = PluginMetadataStore.shared
     @State private var showPresetName = false
     @State private var presetName = ""
     @State private var packing = SigningConfiguration()
@@ -672,7 +673,21 @@ struct SignView: View {
                 }
                 if !savedPlugins.isEmpty {
                     Menu {
-                        ForEach(savedPlugins, id: \.self) { u in
+                        let packages = Array(Set(savedPlugins.compactMap { pluginMetadata.values[SigningAssets.key($0)]?.package })).sorted()
+                        ForEach(packages, id: \.self) { package in
+                            Menu(package) {
+                                let versions = Array(Set(savedPlugins.compactMap { file -> String? in
+                                    guard let item = pluginMetadata.values[SigningAssets.key(file)], item.package == package else { return nil }
+                                    return item.version
+                                })).sorted()
+                                ForEach(versions, id: \.self) { version in
+                                    Button(version.isEmpty ? L("Unspecified version") : version) {
+                                        selectPluginVersion(package: package, version: version)
+                                    }
+                                }
+                            }
+                        }
+                        ForEach(savedPlugins.filter { pluginMetadata.values[SigningAssets.key($0)]?.package == nil }, id: \.self) { u in
                             Button(pluginLabel(u)) { selectPlugin(u) }
                         }
                     } label: {
@@ -1039,6 +1054,14 @@ private extension SignView {
                 permissionWarning = L("No original entitlements were found. Provide extra entitlements for capabilities such as Associated Domains; domains will not be guessed.")
             }
         } catch { permissionWarning = error.localizedDescription }
+    }
+
+    func selectPluginVersion(package: String, version: String) {
+        tweaks.removeAll { pluginMetadata.values[SigningAssets.key($0)]?.package == package }
+        for file in savedPlugins {
+            guard let item = pluginMetadata.values[SigningAssets.key(file)], item.package == package, item.version == version else { continue }
+            selectPlugin(file)
+        }
     }
 
     func selectPlugin(_ url: URL) {

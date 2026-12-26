@@ -63,14 +63,16 @@ final class SayoSignUITests: XCTestCase {
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertFalse(app.staticTexts["wireless.address"].exists)
         shot("wireless-transfer-off")
-        app.buttons["Close"].tap()
+        app.buttons["wireless.close"].tap()
+        XCTAssertTrue(app.buttons["library.add"].waitForExistence(timeout: 3))
 
         tapTab(3, "wireless-settings")
         openSetting("settings.wireless")
         XCTAssertTrue(toggle.waitForExistence(timeout: 3))
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertFalse(app.staticTexts["wireless.address"].exists)
-        app.buttons["Close"].tap()
+        app.buttons["wireless.close"].tap()
+        XCTAssertTrue(app.buttons["settings.wireless"].waitForExistence(timeout: 3))
     }
 
     func testAddSourceSheetShowsRecommendationsWithoutOpeningKeyboard() {
@@ -159,7 +161,9 @@ final class SayoSignUITests: XCTestCase {
             sleep(1)
         }
 
-        tapTab(1, "04-certificates-en")
+        tapTab(3, "04-settings-certificates-en")
+        openSetting("settings.certificates")
+        shot("04-certificates-en")
         let add = app.buttons["certificates.add"]
         if add.exists { add.tap() }
         if app.buttons["certificates.appleid"].waitForExistence(timeout: 3) {
@@ -178,6 +182,7 @@ final class SayoSignUITests: XCTestCase {
             sleep(1)
         }
 
+        app.buttons["Close"].firstMatch.tap()
         tapTab(2, "06-sources-en")
         if app.buttons["sources.add"].exists {
             app.buttons["sources.add"].tap()
@@ -278,7 +283,7 @@ final class SayoSignUITests: XCTestCase {
             sleep(1)
         }
 
-        tapTab(1, "15-certificates-arabic")
+        tapTab(1, "15-plugins-arabic")
         tapTab(2, "16-sources-arabic")
         tapTab(0, "17-library-arabic")
 
@@ -488,7 +493,7 @@ final class SayoSignFeatureUITests: XCTestCase {
         shot("light-settings")
 
         tapTab(0, "light-library")
-        tapTab(1, "light-certificates")
+        tapTab(1, "light-plugins")
         tapTab(2, "light-sources")
         tapTab(3, "light-settings-again")
 

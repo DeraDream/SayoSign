@@ -13,7 +13,12 @@ struct PluginLibraryView: View {
     @State private var editing: URL?
     @State private var group = ""
     @State private var version = ""
+    @State private var package = ""
     @State private var deleting: URL?
+    @State private var inspection: PluginInspection?
+    @State private var inspectionError: String?
+    @State private var duplicatesMessage: String?
+    @State private var checkingDuplicates = false
 
     private var groups: [String] {
         Array(Set(plugins.map { metadata.values[SigningAssets.key($0)]?.group ?? "" })).sorted()
@@ -31,7 +36,14 @@ struct PluginLibraryView: View {
                         ForEach(plugins.filter { (metadata.values[SigningAssets.key($0)]?.group ?? "") == group }, id: \.self) { plugin in
                             Button {
                                 let item = metadata.values[SigningAssets.key(plugin)] ?? PluginMetadata()
-                                self.group = item.group; version = item.version; editing = plugin
+                                self.group = item.group; version = item.version; package = item.package ?? ""; editing = plugin
+                                inspection = nil; inspectionError = nil; duplicatesMessage = nil
+                                Task {
+                                    do {
+                                        let info = try await Task.detached(priority: .utility) { try PluginInspection.inspect(plugin) }.value
+                                        if editing == plugin { inspection = info }
+                                    } catch { if editing == plugin { inspectionError = error.localizedDescription } }
+                                }
                             } label: {
                                 HStack {
                                     Image(systemName: "puzzlepiece.extension")
@@ -56,8 +68,46 @@ struct PluginLibraryView: View {
                 NavigationView {
                     Form {
                         Text(editing?.lastPathComponent ?? "")
+                        if let file = editing {
+                            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                            if size > 0 { HStack { Text(L("Size")); Spacer(); Text(formatSize(Int64(size))) } }
+                            let count = SigningStore.shared.history.filter { $0.config.plugins.contains(SigningAssets.key(file)) }.count
+                            HStack { Text(L("Used in signing history")); Spacer(); Text(String(count)) }
+                        }
                         TextField(L("Folder"), text: $group)
+                        TextField(L("Plugin package"), text: $package)
                         TextField(L("Version label"), text: $version)
+                        Text(L("Files with the same package and version are selected together. Choosing another version replaces the previous version in the signing draft."))
+                            .font(.caption).foregroundColor(.secondary)
+                        if let inspection {
+                            HStack { Text(L("Architectures")); Spacer(); Text(inspection.architectures.joined(separator: ", ")) }
+                            if !inspection.dependencies.isEmpty {
+                                Text(L("Dependencies")).font(.headline)
+                                ForEach(inspection.dependencies, id: \.self) { dependency in
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(dependency).font(.caption).textSelection(.enabled)
+                                        Text(PluginInspection.dependencyHint(dependency, library: plugins)).font(.caption2).foregroundColor(.secondary)
+                                    }
+                                }
+                                Text(L("Dependency names are informational; check that required libraries are available."))
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                        } else if let inspectionError {
+                            Text(inspectionError).font(.caption).foregroundColor(.secondary)
+                        } else { ProgressView() }
+                        Button(L("Find duplicate files")) {
+                            guard let file = editing else { return }
+                            checkingDuplicates = true
+                            let all = plugins
+                            Task {
+                                do {
+                                    let matches = try await Task.detached(priority: .utility) { try PluginDuplicates.matches(file, among: all) }.value
+                                    if editing == file { duplicatesMessage = matches.isEmpty ? L("No duplicates found") : matches.map(\.lastPathComponent).joined(separator: "\n") }
+                                } catch { if editing == file { duplicatesMessage = error.localizedDescription } }
+                                checkingDuplicates = false
+                            }
+                        }.disabled(checkingDuplicates)
+                        if let duplicatesMessage { Text(duplicatesMessage).font(.caption).foregroundColor(.secondary) }
                         Button(L("Delete"), role: .destructive) {
                             let file = editing; editing = nil
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { deleting = file }
@@ -66,7 +116,8 @@ struct PluginLibraryView: View {
                     .navigationTitle(L("Plugin details"))
                     .navigationBarItems(leading: Button(L("Cancel")) { editing = nil }, trailing: Button(L("Save")) {
                         if let editing {
-                            metadata.update(SigningAssets.key(editing), metadata: PluginMetadata(group: group.trimmingCharacters(in: .whitespacesAndNewlines), version: version.trimmingCharacters(in: .whitespacesAndNewlines)))
+                            let name = package.trimmingCharacters(in: .whitespacesAndNewlines)
+                            metadata.update(SigningAssets.key(editing), metadata: PluginMetadata(group: group.trimmingCharacters(in: .whitespacesAndNewlines), version: version.trimmingCharacters(in: .whitespacesAndNewlines), package: name.isEmpty ? nil : name))
                         }
                         editing = nil
                     })

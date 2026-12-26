@@ -4,6 +4,9 @@ import Combine
 struct PluginMetadata: Codable {
     var group = ""
     var version = ""
+    /// Files with the same package and version form a selectable component set.
+    /// Optional so metadata written by older releases remains readable.
+    var package: String?
 }
 
 @MainActor
