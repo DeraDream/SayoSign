@@ -808,3 +808,24 @@
 "DEB metadata inspection is not supported." = "暂不支持检查 DEB 内部的元数据。";
 "IPA, DEB or DYLIB · Up to 4 GB per file" = "支持 IPA、DEB、DYLIB · 每个文件最大 4 GB";
 "Turn on wireless transfer to receive IPA or plugin files from your computer." = "开启无线传输以接收电脑上的 IPA 或插件文件。";
+
+/* Review signing settings after a source update */
+"Review" = "检查";
+"Update ready · Review signing settings" = "更新已导入 · 检查签名配置";
+"Updated app" = "已更新的应用";
+"Previous signing settings" = "上次签名配置";
+"Previously signed version" = "上次签名版本";
+"Unavailable or not selected" = "不可用或未选择";
+"Plugins" = "插件";
+"Included" = "已包含";
+"The new app version, build, minimum iOS and extension profiles are not copied. Automatic install and run-inside mode are disabled." = "不会沿用旧版本号、构建号、最低 iOS 和扩展描述文件；自动安装与应用内运行已关闭。";
+"Use previous settings and review checks" = "使用上次配置并检查";
+"The previous signing settings are unavailable or recording is disabled. You can continue with defaults." = "上次签名配置不可用，或已关闭记录；可以使用默认配置继续。";
+"Use default settings" = "使用默认配置";
+"Return to library" = "返回资料库";
+"No app is signed or installed automatically. Review the new version and its permissions before signing." = "不会自动签名或安装。签名前请检查新版本及其权限。";
+"Review updated app" = "检查应用更新";
+"Plugin" = "插件";
+"Missing resource" = "资源缺失";
+"%d dependencies to review" = "%d 项依赖待检查";
+"Review this updated app individually before batch signing." = "请先单独检查此更新应用，再进行批量签名。";

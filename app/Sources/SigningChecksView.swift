@@ -13,6 +13,7 @@ struct SigningChecksView: View {
     let unauthorizedGroups: Bool
     let filename: String?
     let draft: PackageDraft
+    let plugins: [URL]
     @Environment(\.dismiss) private var dismiss
     @State private var results: [Check] = []
 
@@ -48,7 +49,7 @@ struct SigningChecksView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("Done")) { dismiss() } } }
             .task {
                 let input = Input(app: app, root: root, certificate: certificate, target: target, device: device, minimumOS: minimumOS,
-                                  options: options, unauthorizedGroups: unauthorizedGroups, filename: filename, draft: draft)
+                                  options: options, unauthorizedGroups: unauthorizedGroups, filename: filename, draft: draft, plugins: plugins)
                 let checks = await Task.detached(priority: .userInitiated) { input.run() }.value
                 if !Task.isCancelled { results = checks }
             }
@@ -66,6 +67,7 @@ struct SigningChecksView: View {
         let unauthorizedGroups: Bool
         let filename: String?
         let draft: PackageDraft
+        let plugins: [URL]
 
         func run() -> [Check] {
             var rows = [Check("Filename", filename ?? L("Invalid IPA filename"), filename == nil ? .review : .passed)]
@@ -88,6 +90,23 @@ struct SigningChecksView: View {
                 for path in draft.resources.keys { _ = try PackageDraft.item(path, in: root) }
                 rows.append(Check("App", app.encrypted ? L("Encrypted") : app.name, app.encrypted ? .review : .passed))
             } catch { rows.append(Check("App", error.localizedDescription, .review)) }
+            for plugin in plugins {
+                let name = plugin.lastPathComponent
+                guard FileManager.default.fileExists(atPath: plugin.path) else {
+                    rows.append(Check("Plugin", name + " · " + L("Missing resource"), .review))
+                    continue
+                }
+                if plugin.pathExtension.lowercased() == "deb" {
+                    rows.append(Check("Plugin", name + " · " + L("DEB metadata inspection is not supported."), .pending))
+                    continue
+                }
+                do {
+                    let inspection = try PluginInspection.inspect(plugin)
+                    let compatible = inspection.architectures.contains("arm64") || inspection.architectures.contains("arm64e")
+                    let details = name + " · " + inspection.architectures.joined(separator: ", ") + " · " + LF("%d dependencies to review", inspection.dependencies.count)
+                    rows.append(Check("Plugin", details, compatible ? .pending : .review))
+                } catch { rows.append(Check("Plugin", name + " · " + error.localizedDescription, .review)) }
+            }
             rows.append(Check("App Groups", unauthorizedGroups ? L("Remove unauthorized App Groups before signing.") : L("No unauthorized groups selected"),
                               unauthorizedGroups ? .review : .passed))
             guard let c = certificate else {

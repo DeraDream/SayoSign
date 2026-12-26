@@ -86,7 +86,10 @@ struct BatchSigningView: View {
             if stopRequested { break }
             current = app.id; progress = 0; stage = ""; results[app.id] = nil
             do {
-                guard state.library.contains(where: { $0.id == app.id }) else { throw SayoError(L("File is in use")) }
+                guard let currentApp = state.library.first(where: { $0.id == app.id }) else { throw SayoError(L("File is in use")) }
+                guard currentApp.updateSigningReview == nil else {
+                    throw SayoError(L("Review this updated app individually before batch signing."))
+                }
                 var options = SayoCore.SignOptions()
                 options.removeWatch = config.removeWatch
                 options.removeURLSchemes = config.removeSchemes

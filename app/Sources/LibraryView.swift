@@ -263,7 +263,8 @@ struct LibraryView: View {
                     Haptics.light()
                     state.pendingSign = app
                 } label: {
-                    Text(L("Sign")).font(SayoType.captionStrong).foregroundColor(Theme.coral)
+                    Text(L(app.updateSigningReview == nil ? "Sign" : "Review"))
+                        .font(SayoType.captionStrong).foregroundColor(Theme.coral)
                         .padding(.horizontal, 14).padding(.vertical, 7).background(Theme.coral.opacity(0.1), in: Capsule())
                         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
@@ -353,6 +354,7 @@ private struct LibraryRowLabel: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(versionText).font(SayoType.caption).minimumScaleFactor(0.8)
             if app.encrypted { Text(L("Encrypted")).foregroundColor(Theme.danger) }
+            if app.updateSigningReview != nil { Text(L("Update ready · Review signing settings")).foregroundColor(Theme.coral) }
         }
     }
 

@@ -259,6 +259,12 @@ final class AppState: ObservableObject {
                 }
             }
             if let existing, processing.contains(existing.id) { throw SayoError(L("File is in use")) }
+            if repo != nil {
+                let store = SigningStore.shared
+                let record = store.history.first { $0.originalID?.caseInsensitiveCompare(app.bundleID) == .orderedSame }
+                app.updateSigningReview = UpdateSigningPolicy.review(existing: existing, replacement: app,
+                    repository: true, historyMode: store.historyMode, record: record)
+            }
 
             // Commit the new index before removing the old directory. A failed write leaves the old app intact.
             let next = [app] + library.filter { $0.id != existing?.id }
@@ -272,6 +278,14 @@ final class AppState: ObservableObject {
             try? Paths.fm.removeItem(at: dest)
             throw error
         }
+    }
+
+    func clearUpdateSigningReview(for app: LibraryApp) throws {
+        guard let index = library.firstIndex(where: { $0.id == app.id }), library[index].updateSigningReview != nil else { return }
+        var next = library
+        next[index].updateSigningReview = nil
+        try persist(next)
+        library = next
     }
 
     nonisolated static func describe(dir: URL, id: UUID, source: String, validateDownload: Bool = false) throws -> LibraryApp {

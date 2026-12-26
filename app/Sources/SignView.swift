@@ -63,6 +63,11 @@ struct SignView: View {
     @State private var advanced = false
     @State private var reset: SigningSection?
     @State private var notice: String?
+    @State private var updateReviewPresented = false
+    @State private var updateDecisionRequired = false
+    @State private var checksAfterUpdateReview = false
+    @State private var returnAfterUpdateReview = false
+    @State private var updateWarning: String?
 
     enum PickKind: Identifiable {
         case icon, tweak, entitlements
@@ -87,7 +92,7 @@ struct SignView: View {
     }
 
     private var canSign: Bool {
-        !signing && exporting == nil && preview != nil && restoreFailure == nil && (exportOnly || (cert != nil && !app.encrypted && !appGroups.hasUnauthorized))
+        !signing && !updateDecisionRequired && exporting == nil && preview != nil && restoreFailure == nil && (exportOnly || (cert != nil && !app.encrypted && !appGroups.hasUnauthorized))
     }
 
     private var showSigningExperience: Bool {
@@ -105,6 +110,7 @@ struct SignView: View {
                         packagingPanel
                         advancedPanel
                         if let warning = permissionWarning { BannerView(kind: .warning, text: warning) }
+                        if let warning = updateWarning { BannerView(kind: .warning, text: warning) }
                         if let failure = restoreFailure { BannerView(kind: .error, text: failure) }
                         if let e = error { BannerView(kind: .error, text: e) }
                     }
@@ -164,6 +170,37 @@ struct SignView: View {
                 PackageEditor(page: page, app: state.appURL(app), draft: $package)
             }
             .sheet(isPresented: $checks) { preflight }
+            .sheet(isPresented: $updateReviewPresented, onDismiss: {
+                if returnAfterUpdateReview { returnAfterUpdateReview = false; dismiss() }
+                else if checksAfterUpdateReview { checksAfterUpdateReview = false; checks = true }
+            }) {
+                if let review = app.updateSigningReview {
+                    UpdateSigningReviewView(app: app, review: review, record: updateRecord,
+                        certificate: updateRecord?.config.certificate.flatMap { id in state.certificates.first { $0.id == id } },
+                        reuse: {
+                            guard let record = updateRecord else { return }
+                            let config = UpdateSigningPolicy.configuration(record.config)
+                            if let id = config.certificate, let saved = state.certificates.first(where: { $0.id == id }),
+                               let expected = config.profileContent, !saved.fromAppleID,
+                               (try? Data(contentsOf: saved.profileURL)) != expected {
+                                updateWarning = L("The saved profile has changed. Review the signing plan.")
+                            }
+                            apply(config, restored: true, showNotice: false)
+                            updateDecisionRequired = false
+                            checksAfterUpdateReview = restoreFailure == nil
+                            updateReviewPresented = false
+                        },
+                        fresh: {
+                            updateDecisionRequired = false
+                            checksAfterUpdateReview = true
+                            updateReviewPresented = false
+                        },
+                        cancel: {
+                            returnAfterUpdateReview = true
+                            updateReviewPresented = false
+                        })
+                }
+            }
             .sheet(isPresented: $showPresetName) {
                 NavigationView {
                     Form {
@@ -206,7 +243,7 @@ struct SignView: View {
                           device: state.settings.udid.trimmingCharacters(in: .whitespacesAndNewlines),
                           minimumOS: effectiveMinimum,
                           options: state.extensionOptions(mode: extensionMode, selected: extensionProfiles, certificate: cert),
-                          unauthorizedGroups: appGroups.hasUnauthorized, filename: preview, draft: package)
+                          unauthorizedGroups: appGroups.hasUnauthorized, filename: preview, draft: package, plugins: tweaks)
     }
 
     // MARK: - Top
@@ -912,7 +949,7 @@ struct SignView: View {
     }
 
     func sign() async {
-        guard !signing, !exportOnly, exporting == nil, restoreFailure == nil else { return }
+        guard !signing, !updateDecisionRequired, !exportOnly, exporting == nil, restoreFailure == nil else { return }
         let config = snapshot
         guard preview != nil else { notice = L("Invalid IPA filename"); return }
         guard let c = cert else { error = L("Choose a certificate"); return }
@@ -972,6 +1009,8 @@ struct SignView: View {
             var saved = config
             saved.finalBundleID = result.bundleID
             do { try store.remember(app, config: saved) }
+            catch { state.show(error.localizedDescription) }
+            do { try state.clearUpdateSigningReview(for: app) }
             catch { state.show(error.localizedDescription) }
             if config.install && !inside { await install(result) }
         } catch let caught {
@@ -1049,7 +1088,10 @@ private extension SignView {
         initialized = true
         savedPlugins = savedTweaks()
         apply(defaults, restored: false)
-        if store.historyMode == 1, let last = history.first { apply(last.config) }
+        if app.updateSigningReview != nil {
+            updateDecisionRequired = true
+            updateReviewPresented = true
+        } else if store.historyMode == 1, let last = history.first { apply(last.config) }
         do {
             if try SayoCore.originalEntitlements(app: state.appURL(app)) == nil {
                 permissionWarning = L("No original entitlements were found. Provide extra entitlements for capabilities such as Associated Domains; domains will not be guessed.")
@@ -1105,7 +1147,7 @@ private extension SignView {
         reply?.resume(returning: accepted)
     }
 
-    func apply(_ c: SigningConfiguration, restored: Bool = true) {
+    func apply(_ c: SigningConfiguration, restored: Bool = true, showNotice: Bool = true) {
         do {
             if let id = c.certificate {
                 guard let saved = state.certificates.first(where: { $0.id == id }),
@@ -1158,7 +1200,7 @@ private extension SignView {
             }
             restoreFailure = nil
             error = nil
-            if restored {
+            if restored && showNotice {
                 let final = cert.map { ExtensionSigning.hostID(original: app.bundleID, requested: requestedBundle, profile: $0.profile) } ?? app.bundleID
                 var summary = [
                     L("Restored signing settings. All permissions and profile authorizations will be checked again."),
@@ -1178,7 +1220,12 @@ private extension SignView {
     }
 
     var history: [SigningRecord] {
-        store.historyMode == 2 ? [] : store.history.filter { $0.originalID == app.bundleID }
+        store.historyMode == 2 ? [] : store.history.filter { $0.originalID?.caseInsensitiveCompare(app.bundleID) == .orderedSame }
+    }
+
+    var updateRecord: SigningRecord? {
+        guard let review = app.updateSigningReview else { return nil }
+        return history.first { $0.id == review.historyID }
     }
 
     var presetMenu: some View {

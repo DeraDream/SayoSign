@@ -9,6 +9,11 @@ func LF(_ key: String, _ args: CVarArg...) -> String {
     String(format: LocalizationManager.shared.string(key), arguments: args)
 }
 
+struct UpdateSigningReview: Codable, Hashable {
+    var previousVersion: String
+    var historyID: UUID
+}
+
 struct LibraryApp: Codable, Identifiable, Hashable {
     var id: UUID
     var name: String
@@ -21,6 +26,8 @@ struct LibraryApp: Codable, Identifiable, Hashable {
     var source: String
     var repoID: UUID? = nil
     var repoVersion: String? = nil
+    /// Persisted across relaunch until the updated app has been signed.
+    var updateSigningReview: UpdateSigningReview? = nil
 
     func comparisonVersion(for source: UUID) -> String {
         repoID == source ? repoVersion ?? version : version

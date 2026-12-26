@@ -133,7 +133,7 @@ final class SigningStore: ObservableObject {
 
     func remember(_ app: LibraryApp, config: SigningConfiguration) throws {
         guard historyMode != 2, !app.bundleID.isEmpty else { return }
-        let previous = history.first { $0.originalID == app.bundleID }
+        let previous = history.first { $0.originalID?.caseInsensitiveCompare(app.bundleID) == .orderedSame }
         var saved = config
         if let key = saved.entitlements {
             let content = try Data(contentsOf: SigningAssets.resolve(key))
@@ -150,7 +150,7 @@ final class SigningStore: ObservableObject {
     }
 
     func removeApp(_ originalID: String) throws {
-        for record in history.filter({ $0.originalID == originalID }) { try remove(record.id) }
+        for record in history.filter({ $0.originalID?.caseInsensitiveCompare(originalID) == .orderedSame }) { try remove(record.id) }
     }
 
     func remove(_ id: UUID) throws {
