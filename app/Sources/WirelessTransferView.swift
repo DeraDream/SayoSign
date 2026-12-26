@@ -2,6 +2,7 @@ import SwiftUI
 import CoreImage.CIFilterBuiltins
 
 struct WirelessTransferView: View {
+    let onClose: () -> Void
     @ObservedObject private var transfer = WirelessTransfer.shared
     @State private var confirmingStop = false
 
@@ -11,7 +12,14 @@ struct WirelessTransferView: View {
                 SayoBackground()
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
-                        SigningSheetHeader(title: L("Wireless transfer"))
+                        HStack(spacing: 12) {
+                            Button(action: onClose) { Image(systemName: "xmark") }
+                                .buttonStyle(RoundIconButtonStyle())
+                                .accessibilityLabel(L("Close"))
+                                .accessibilityIdentifier("wireless.close")
+                            Text(L("Wireless transfer")).font(.system(.title3, design: .rounded).bold())
+                            Spacer()
+                        }
                         Text(L("Connect your computer and iPhone to the same Wi-Fi, then open the address in your computer’s browser."))
                             .font(SayoType.body).foregroundColor(Theme.textSecondary)
                         serviceCard
@@ -81,10 +89,10 @@ struct WirelessTransferView: View {
                 }
                 Text(L("Enter this code in the browser. A new code is generated each time you start the service."))
                     .font(SayoType.caption).foregroundColor(Theme.textTertiary)
-                Text(L("IPA files only · Up to 4 GB per file"))
+                Text(L("IPA, DEB or DYLIB · Up to 4 GB per file"))
                     .font(SayoType.captionStrong).foregroundColor(Theme.textSecondary)
             } else if !transfer.starting {
-                Text(L("Turn on wireless transfer to receive IPA files from your computer."))
+                Text(L("Turn on wireless transfer to receive IPA or plugin files from your computer."))
                     .font(SayoType.caption).foregroundColor(Theme.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

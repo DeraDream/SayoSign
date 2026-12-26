@@ -71,7 +71,18 @@ final class WirelessTransfer: ObservableObject {
         starting = true
         boundAddress = ip
         code = String(Int.random(in: 100000...999999))
-        let service = WirelessTransferServer(address: ip, code: code, page: page) { [weak self] event in
+        let state = AppState.shared
+        let signed: [WirelessTransferServer.SharedFile] = state.signed.compactMap { app in
+            let parts = app.ipaFile.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 2, parts[0] == app.id.uuidString[...], !parts[1].isEmpty,
+                  parts[1] != ".", parts[1] != ".." else { return nil }
+            let url = state.ipaURL(app)
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  values.isRegularFile == true, values.isSymbolicLink == false, let size = values.fileSize, size > 0 else { return nil }
+            return WirelessTransferServer.SharedFile(id: app.id, name: app.name, size: Int64(size), url: url)
+        }
+        let imported = state.library.map { WirelessTransferServer.CatalogApp(name: $0.name, bundleID: $0.bundleID, version: $0.version) }
+        let service = WirelessTransferServer(address: ip, code: code, page: page, sharedFiles: signed, importedApps: imported) { [weak self] event in
             // Dispatch preserves transport event order (progress -> complete -> import).
             DispatchQueue.main.async {
                 guard let self, self.generation == current else {
@@ -121,7 +132,11 @@ final class WirelessTransfer: ObservableObject {
                 defer { Self.removeUpload(file); imports[id] = nil }
                 var result = record
                 do {
-                    try await AppState.shared.importTransferredIPA(file, name: record.name)
+                    if SigningAssets.isPlugin(file) {
+                        _ = try await Task.detached(priority: .utility) { try SigningAssets.store(file) }.value
+                    } else {
+                        try await AppState.shared.importTransferredIPA(file, name: record.name)
+                    }
                     result.stage = .imported
                 } catch {
                     result.stage = .failed

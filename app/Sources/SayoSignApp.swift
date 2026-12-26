@@ -79,7 +79,7 @@ struct RootView: View {
                 LibraryView()
                     .floatingTabBarInset()
                     .tag(0)
-                CertificatesView()
+                PluginLibraryView(isRoot: true)
                     .floatingTabBarInset()
                     .tag(1)
                 SourcesView()
@@ -88,13 +88,16 @@ struct RootView: View {
                 SettingsView()
                     .floatingTabBarInset()
                     .tag(3)
+                DownloadCenterView()
+                    .floatingTabBarInset()
+                    .tag(4)
             }
             .hideSystemTabBar()
             .zIndex(0)
 
             VStack {
                 Spacer()
-                FloatingTabBar(selection: $state.tab)
+                FloatingTabBar(selection: $state.tab, tabs: state.settings.visibleTabs)
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .zIndex(5)
@@ -151,6 +154,11 @@ struct RootView: View {
         }
         .task { await state.refreshSources() }
         .onChange(of: state.tab) { tab in
+            if !state.settings.visibleTabs.contains(tab), (0...4).contains(tab) {
+                var tabs = state.settings.visibleTabs
+                tabs.insert(tab, at: max(0, tabs.count - 1))
+                state.settings.tabOrder = tabs
+            }
             if tab == 2 { Task { await state.refreshSources() } }
         }
         .onChange(of: phase) { p in

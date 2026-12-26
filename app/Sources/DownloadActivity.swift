@@ -18,8 +18,8 @@ final class DownloadActivityCoordinator {
         }
         for record in records {
             let existing = Activity<DownloadActivityAttributes>.activities.first { $0.attributes.downloadID == record.id.uuidString && $0.activityState == .active }
-            if record.status == .failed {
-                if existing != nil { end(record.id, status: L("Failed")) }
+            if record.status == .failed || record.status == .completed {
+                if existing != nil { end(record.id, status: L(record.status == .completed ? "Imported" : "Failed")) }
                 continue
             }
             let state = DownloadActivityAttributes.ContentState(status: status(record), received: record.received, expected: record.expected)
@@ -57,6 +57,8 @@ final class DownloadActivityCoordinator {
 
     private func status(_ record: BackgroundDownload) -> String {
         switch record.status {
+        case .queued: return L("Queued")
+        case .completed: return L("Imported")
         case .downloading: return L("Downloading")
         case .paused: return L("Paused")
         case .ready, .importing: return L("Importing")

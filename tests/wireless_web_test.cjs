@@ -24,6 +24,7 @@ const dom = new JSDOM(html, {
         return response(200, { ok: true });
       }
       if (!authenticated) return response(401, { error: 'Login required.' });
+      if (url === '/api/catalog') return response(200, { imported: [{name:'<img src=x>', bundleID:'example.app', version:'1'}], signed: [{id:'01234567-89AB-CDEF-0123-456789ABCDEF',name:'Signed',size:42}] });
       for (const record of records) {
         if (record.stage === 'importing' && allowImport) {
           record.stage = record.fails ? 'failed' : 'imported';
@@ -77,6 +78,9 @@ function login(code) {
     await until(() => !document.getElementById('uploader').hidden);
     assert.equal(document.getElementById('code').value, '');
     assert.equal(window.localStorage.length, 0, 'Do not persist the access code');
+    await until(() => document.querySelector('#catalog a'));
+    assert.equal(document.querySelectorAll('#catalog img').length, 0, 'Catalog names are text, not HTML');
+    assert.equal(document.querySelector('#catalog a').getAttribute('href'), '/api/download/01234567-89AB-CDEF-0123-456789ABCDEF');
     window.enqueue([new window.File(['x'], 'bad.zip')]);
     assert.equal(uploads, 0);
     assert.match(document.getElementById('uploadError').textContent, /IPA/);

@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var confirmReset = false
     @State private var manageStorage = false
     @State private var showWireless = false
+    @State private var tabPreferences = false
     @ObservedObject private var wireless = WirelessTransfer.shared
     @State private var pairing = false
     @State private var account: StoredCertificate?
@@ -119,7 +120,9 @@ struct SettingsView: View {
             .sheet(isPresented: $about) { AboutView().environmentObject(state) }
             .sheet(isPresented: $showUpdates) { UpdatesView() }
             .sheet(isPresented: $manageStorage) { SigningStorageView().environmentObject(state) }
-            .fullScreenCover(isPresented: $showWireless) { WirelessTransferView() }
+            .fullScreenCover(isPresented: $showWireless) { WirelessTransferView { showWireless = false } }
+            .sheet(isPresented: $state.showCertificates) { CertificatesView().environmentObject(state) }
+            .sheet(isPresented: $tabPreferences) { TabPreferencesView().environmentObject(state) }
         }
         .navigationViewStyle(.stack)
     }
@@ -232,6 +235,12 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var managementRows: some View {
+        SettingsLinkRow(title: L("Certificates"), symbol: "checkmark.seal.fill", tint: Theme.lilac,
+                        accessibilityID: "settings.certificates") { state.showCertificates = true }
+        DividerSoft()
+        SettingsLinkRow(title: L("Tab bar layout"), symbol: "rectangle.bottomthird.inset.filled", tint: Theme.info,
+                        accessibilityID: "settings.tabs") { tabPreferences = true }
+        DividerSoft()
         settingsLink(L("Apple ID"), "applelogo", "settings.appleID", tint: Theme.textPrimary,
                      value: state.certificates.contains(where: { $0.fromAppleID }) ? L("Manage") : L("Sign in")) {
             accountPanel

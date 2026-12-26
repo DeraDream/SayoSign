@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct CertificatesView: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
     @State private var adding = false
     @State private var appleID = false
     @State private var checking = false
@@ -43,6 +44,9 @@ struct CertificatesView: View {
 
     private var header: some View {
         HStack(spacing: 4) {
+            Button { dismiss() } label: { Image(systemName: "xmark") }
+                .buttonStyle(RoundIconButtonStyle())
+                .accessibilityLabel(L("Close"))
             PageTitle(title: L("Certificates"))
             if !state.certificates.isEmpty {
                 refreshButton

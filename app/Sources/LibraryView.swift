@@ -9,7 +9,6 @@ struct LibraryView: View {
     @ObservedObject private var updatePreferences = SourceUpdatePreferences.shared
     @ObservedObject private var backgroundDownloads = BackgroundDownloads.shared
     @State private var showWireless = false
-    @State private var showPlugins = false
     @State private var selectingBatch = false
     @State private var selectedBatch = Set<UUID>()
     @State private var batchApps: [LibraryApp] = []
@@ -65,9 +64,8 @@ struct LibraryView: View {
             .navigationBarHidden(true)
             .hideSystemTabBar()
             .sheet(isPresented: $showUpdates) { UpdatesView() }
-            .sheet(isPresented: $showPlugins) { PluginLibraryView() }
             .sheet(isPresented: $showBatch) { BatchSigningView(apps: batchApps).environmentObject(state) }
-            .fullScreenCover(isPresented: $showWireless) { WirelessTransferView() }
+            .fullScreenCover(isPresented: $showWireless) { WirelessTransferView { showWireless = false } }
             .sheet(isPresented: $urlPrompt) {
                 DownloadURLSheet(urlText: $urlText) { url in
                     Task { await state.download(url, name: url.lastPathComponent) }
@@ -94,7 +92,6 @@ struct LibraryView: View {
         BrandHeader(compact: true, trailing: AnyView(
             Menu {
                 Button { beginImport() } label: { Label(L("Import from Files"), systemImage: "folder") }
-                Button { showPlugins = true } label: { Label(L("Plugin library"), systemImage: "puzzlepiece.extension") }
                 Button { segment = 0; selectedBatch.removeAll(); selectingBatch = true } label: { Label(L("Batch signing"), systemImage: "checklist") }
                 Button { urlPrompt = true } label: { Label(L("Download from URL"), systemImage: "link") }
                 Button { showWireless = true } label: { Label(L("Wireless transfer"), systemImage: "wifi") }
@@ -108,7 +105,7 @@ struct LibraryView: View {
     private var certificateStatus: some View {
         Button {
             Haptics.selection()
-            state.tab = 1
+            state.openCertificates()
         } label: {
             HStack(spacing: 9) {
                 if let cert = state.selectedCertificate {
@@ -159,9 +156,9 @@ struct LibraryView: View {
                     }.disabled(selectedBatch.isEmpty)
                 }.padding(12).sayoSurface()
             }
-            ForEach(backgroundDownloads.records) { BackgroundDownloadRow(record: $0) }
+            ForEach(backgroundDownloads.records.filter { $0.status != .completed }) { BackgroundDownloadRow(record: $0) }
             ForEach(state.downloads) { DownloadCard(task: $0) }
-            if segment == 0 && imported.isEmpty && state.downloads.isEmpty && backgroundDownloads.records.isEmpty {
+            if segment == 0 && imported.isEmpty && state.downloads.isEmpty && !backgroundDownloads.records.contains(where: { $0.status != .completed }) {
                 EmptyLibraryView(searching: !search.isEmpty) { beginImport() } secondary: { state.tab = 2 }
             } else if segment == 1 && signed.isEmpty && search.isEmpty {
                 EmptySignedView(hasLibrary: !state.library.isEmpty) {

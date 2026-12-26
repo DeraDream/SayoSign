@@ -292,7 +292,7 @@ struct SignView: View {
                 Button {
                     Haptics.light()
                     dismiss()
-                    state.tab = 1
+                    state.openCertificates()
                 } label: {
                     HStack(spacing: 12) {
                         IconBadge(symbol: "key.fill", tint: Theme.coral, size: 38)

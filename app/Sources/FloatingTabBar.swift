@@ -3,16 +3,17 @@ import SwiftUI
 /// Floating smoked-glass capsule navigation used by the four existing tabs.
 struct FloatingTabBar: View {
     @Binding var selection: Int
+    let tabs: [Int]
     @ObservedObject var updates = UpdateStore.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var namespace
 
-    private let tabSymbols = ["square.stack.3d.up.fill", "checkmark.seal.fill", "globe", "gearshape.fill"]
+    private let tabSymbols = ["square.stack.3d.up.fill", "puzzlepiece.extension.fill", "globe", "gearshape.fill", "arrow.down.circle.fill"]
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(0..<4, id: \.self) { index in
+            ForEach(tabs, id: \.self) { index in
                 tabButton(index)
             }
         }
@@ -87,8 +88,9 @@ struct FloatingTabBar: View {
     private func tabTitle(_ index: Int) -> String {
         switch index {
         case 0: return L("Library")
-        case 1: return L("Certificates")
+        case 1: return L("Plugin library")
         case 2: return L("Sources")
+        case 4: return L("Downloads")
         default: return L("Settings")
         }
     }

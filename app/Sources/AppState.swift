@@ -72,6 +72,13 @@ final class AppState: ObservableObject {
     @Published var busy: String?
     @Published var pendingSign: LibraryApp?
     @Published var tab = 0
+    @Published var showCertificates = false
+
+    func openCertificates() {
+        tab = 3
+        // Allow an active signing cover to finish dismissing before presenting the sheet.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showCertificates = true }
+    }
 
     @Published var installing = Set<UUID>()
     private(set) var processing = Set<UUID>()

@@ -47,6 +47,10 @@ struct WirelessHTTPTest {
 
         precondition(WirelessRequest.filename("%E6%B5%8B%E8%AF%95.ipa") == "测试.ipa")
         precondition(WirelessRequest.filename("APP.IPA") == "APP.IPA")
+        precondition(WirelessRequest.pluginFilename("Example.DYLIB") == "Example.DYLIB")
+        precondition(WirelessRequest.pluginFilename("Example.deb") == "Example.deb")
+        precondition(WirelessRequest.pluginFilename("..%2Fbad.deb") == nil)
+        precondition(WirelessRequest.pluginFilename("bad.ipa") == nil)
         for name in ["a.zip", "../a.ipa", "..%2Fa.ipa", "a%5Cb.ipa", "a%00.ipa", "a%0D%0A.ipa", "%ZZ.ipa", String(repeating: "x", count: 181) + ".ipa"] {
             precondition(WirelessRequest.filename(name) == nil)
         }

@@ -62,7 +62,7 @@ struct SourceDownloadButton: View {
         let title = L(state.failedDownloads.contains(app.id) ? "Retry" : action.rawValue)
         Group {
             if let record = backgroundDownloads.records.first(where: { record in
-                ((!app.bundleID.isEmpty && record.repo?.bundleID.caseInsensitiveCompare(app.bundleID) == .orderedSame)
+                record.status != .completed && ((!app.bundleID.isEmpty && record.repo?.bundleID.caseInsensitiveCompare(app.bundleID) == .orderedSame)
                     || (app.bundleID.isEmpty && record.repo?.sourceID == app.sourceID)
                     || record.url.absoluteString == app.downloadURL)
                     && (!history || record.url.absoluteString == app.downloadURL)

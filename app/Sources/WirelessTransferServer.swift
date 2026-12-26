@@ -4,6 +4,17 @@ import Network
 /// Separate from InstallServer: LAN uploads must never expose installer tokens,
 /// certificates, pairing records, or arbitrary paths from the app sandbox.
 final class WirelessTransferServer: @unchecked Sendable {
+    struct SharedFile: Sendable {
+        let id: UUID
+        let name: String
+        let size: Int64
+        let url: URL
+    }
+    struct CatalogApp: Codable, Sendable {
+        let name: String
+        let bundleID: String
+        let version: String
+    }
     enum Event: Sendable {
         case ready(UInt16)
         case failed(String)
@@ -31,6 +42,8 @@ final class WirelessTransferServer: @unchecked Sendable {
     private let page: Data
     private let code: String
     private let address: String
+    private let sharedFiles: [UUID: SharedFile]
+    private let importedApps: [CatalogApp]
     private var authority = ""
     private var listener: NWListener?
     private var timer: DispatchSourceTimer?
@@ -39,10 +52,12 @@ final class WirelessTransferServer: @unchecked Sendable {
     private var order: [UUID] = []
     private var access = WirelessAccess()
 
-    init(address: String, code: String, page: Data, event: @escaping @Sendable (Event) -> Void) {
+    init(address: String, code: String, page: Data, sharedFiles: [SharedFile] = [], importedApps: [CatalogApp] = [], event: @escaping @Sendable (Event) -> Void) {
         self.address = address
         self.code = code
         self.page = page
+        self.sharedFiles = Dictionary(uniqueKeysWithValues: sharedFiles.map { ($0.id, $0) })
+        self.importedApps = importedApps
         self.event = event
     }
 
@@ -162,15 +177,23 @@ final class WirelessTransferServer: @unchecked Sendable {
         guard access.permits(request.session) else {
             throw WirelessRequest.Failure(status: 401, message: "Enter the access code shown on your iPhone.")
         }
-        if request.method == "GET", request.target == "/api/transfers" {
+        if request.method == "GET", request.target == "/api/catalog" {
+            let files: [[String: Any]] = sharedFiles.values.map { ["id": $0.id.uuidString, "name": $0.name, "size": $0.size] }
+            let apps = try JSONSerialization.jsonObject(with: JSONEncoder().encode(importedApps))
+            reply(peer, status: 200, object: ["signed": files, "imported": apps])
+        } else if request.method == "GET", request.target.hasPrefix("/api/download/"),
+                  let id = UUID(uuidString: String(request.target.dropFirst("/api/download/".count))), let file = sharedFiles[id] {
+            try sendFile(peer, file: file)
+        } else if request.method == "GET", request.target == "/api/transfers" {
             let data = try JSONEncoder().encode(order.compactMap { records[$0] })
             respond(peer, status: 200, type: "application/json", body: data)
         } else if request.method == "POST", request.target == "/api/upload" {
             guard !records.values.contains(where: \.active) else {
                 throw WirelessRequest.Failure(status: 409, message: "Another file is being uploaded or imported. Try again shortly.")
             }
-            guard request.length > 0, let name = WirelessRequest.filename(request.headers["x-filename"]) else {
-                throw WirelessRequest.Failure(status: 400, message: "Choose a non-empty IPA file.")
+            guard request.length > 0, let name = WirelessRequest.filename(request.headers["x-filename"])
+                    ?? WirelessRequest.pluginFilename(request.headers["x-filename"]) else {
+                throw WirelessRequest.Failure(status: 400, message: "Choose a non-empty IPA, DEB or DYLIB file.")
             }
             let free = (try FileManager.default.attributesOfFileSystem(forPath: NSTemporaryDirectory())[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
             guard free > request.length + 256 * 1024 * 1024 else {
@@ -179,7 +202,7 @@ final class WirelessTransferServer: @unchecked Sendable {
             let id = UUID()
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Wireless-\(id.uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-            let file = directory.appendingPathComponent("upload.ipa")
+            let file = directory.appendingPathComponent(name)
             peer.file = file
             guard FileManager.default.createFile(atPath: file.path, contents: nil,
                                                   attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]) else {
@@ -247,6 +270,41 @@ final class WirelessTransferServer: @unchecked Sendable {
             publish(record)
         }
         peer.connection.cancel()
+    }
+
+    private func sendFile(_ peer: Peer, file: SharedFile) throws {
+        let root = Paths.signed.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        let resolved = file.url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard resolved.hasPrefix(root) else { throw WirelessRequest.Failure(status: 403, message: "File is outside the shared directory.") }
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.url.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              (attributes[.size] as? NSNumber)?.int64Value == file.size else {
+            throw WirelessRequest.Failure(status: 404, message: "File is no longer available. Restart wireless transfer.")
+        }
+        peer.handle = try FileHandle(forReadingFrom: file.url)
+        peer.responding = true
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(file.size)\r\nContent-Disposition: attachment; filename=\"SayoSign.ipa\"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n"
+        peer.connection.send(content: Data(header.utf8), completion: .contentProcessed { [weak self, weak peer] error in
+            guard let self, let peer else { return }
+            if error != nil { self.remove(peer, error: "Transfer interrupted.") }
+            else { self.sendChunk(peer, remaining: file.size) }
+        })
+    }
+
+    private func sendChunk(_ peer: Peer, remaining: Int64) {
+        guard peers[ObjectIdentifier(peer.connection)] === peer else { return }
+        guard remaining > 0, let handle = peer.handle else { remove(peer, error: "Transfer finished."); return }
+        do {
+            guard let data = try handle.read(upToCount: Int(min(65536, remaining))), !data.isEmpty else {
+                remove(peer, error: "File changed during transfer."); return
+            }
+            peer.activity = Date()
+            peer.connection.send(content: data, completion: .contentProcessed { [weak self, weak peer] error in
+                guard let self, let peer else { return }
+                if error != nil { self.remove(peer, error: "Transfer interrupted.") }
+                else { self.sendChunk(peer, remaining: remaining - Int64(data.count)) }
+            })
+        } catch { remove(peer, error: "File could not be read.") }
     }
 
     private func reply(_ peer: Peer, status: Int, object: [String: Any], headers: String = "") {

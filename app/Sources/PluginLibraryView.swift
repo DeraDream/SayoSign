@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 /// Uses the same persistent assets and path validation as the signing screen.
 struct PluginLibraryView: View {
+    var isRoot = false
+    @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var state: AppState
     @ObservedObject private var metadata = PluginMetadataStore.shared
@@ -46,8 +48,10 @@ struct PluginLibraryView: View {
                 }
             }
             .navigationTitle(L("Plugin library"))
-            .navigationBarItems(leading: Button(L("Close")) { dismiss() }, trailing: Button(L("Import")) { pick() })
+            .navigationBarItems(leading: Group { if !isRoot { Button(L("Close")) { dismiss() } } }, trailing: Button(L("Import")) { pick() })
             .onAppear { refresh() }
+            .onChange(of: phase) { if $0 == .active { refresh() } }
+            .onChange(of: state.tab) { if $0 == 1 { refresh() } }
             .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
                 NavigationView {
                     Form {

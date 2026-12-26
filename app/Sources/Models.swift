@@ -130,6 +130,15 @@ struct AppSettings: Codable, Equatable {
     /// 0 = follow the system, 1 = light, 2 = black.
     var appearance = 0
     var accentHex = AccentPalette.defaultHex
+    /// Visible root tab IDs, in display order. Settings remains accessible.
+    var tabOrder: [Int]?
+    var visibleTabs: [Int] {
+        let raw = tabOrder ?? [0, 1, 2, 4, 3]
+        var seen = Set<Int>()
+        var result = raw.filter { (0...4).contains($0) && seen.insert($0).inserted }
+        if !seen.contains(3) { result.append(3) }
+        return result
+    }
     /// Manifest service (a Cloudflare Worker) for installing without the local CA profile.
     /// Empty: use the on-device HTTPS server and its one-time profile.
     var manifestService = AppSettings.defaultManifestService
@@ -158,6 +167,7 @@ struct AppSettings: Codable, Equatable {
         udid = (try? c.decodeIfPresent(String.self, forKey: .udid)) ?? d.udid
         appleIDTeam = (try? c.decodeIfPresent(String.self, forKey: .appleIDTeam)) ?? d.appleIDTeam
         appearance = (try? c.decodeIfPresent(Int.self, forKey: .appearance)) ?? d.appearance
+        tabOrder = try? c.decodeIfPresent([Int].self, forKey: .tabOrder)
         if let hex = try? c.decode(String.self, forKey: .accentHex), let palette = AccentPalette(hex) {
             accentHex = palette.hex
         }

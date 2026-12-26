@@ -72,8 +72,18 @@ struct WirelessRequest {
     }
 
     static func filename(_ encoded: String?) -> String? {
+        guard let name = safeFilename(encoded), name.lowercased().hasSuffix(".ipa") else { return nil }
+        return name
+    }
+
+    static func pluginFilename(_ encoded: String?) -> String? {
+        guard let name = safeFilename(encoded), [".deb", ".dylib"].contains(where: { name.lowercased().hasSuffix($0) }) else { return nil }
+        return name
+    }
+
+    private static func safeFilename(_ encoded: String?) -> String? {
         guard let encoded, let name = encoded.removingPercentEncoding,
-              !name.isEmpty, name.utf8.count <= 180, name.lowercased().hasSuffix(".ipa"),
+              !name.isEmpty, name.utf8.count <= 180,
               !name.contains("/"), !name.contains("\\"),
               !name.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else { return nil }
         return name
