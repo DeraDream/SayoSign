@@ -19,8 +19,10 @@ that address, not the access code.
   certificate export, or automatic signing/installation.
 - IPA, DEB and DYLIB, at most 4 GiB per file; the browser queues at most 20 pending files.
   A single iOS framework can also be uploaded as `Name.framework.zip` (up to 512 MiB).
-  The ZIP must contain one matching top-level framework, with no symlinks, path traversal,
-  ZIP64 or ambiguous names. Expanded content is capped and validated before extraction.
+  The ZIP must contain one top-level framework matching the archive filename, with no symlinks,
+  path traversal, ZIP64 or ambiguous names. Expanded content is capped at 512 MiB (or less
+  when disk space is limited) and validated before extraction. The framework executable
+  must be a readable Mach-O. Existing stored plugin assets are not replaced.
 - Authenticated browsers can see imported app metadata and download allowlisted
   signed IPAs. The catalog is refreshed when the app library changes. No certificates,
   pairing records or arbitrary paths are exposed.

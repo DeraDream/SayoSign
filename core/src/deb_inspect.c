@@ -117,7 +117,9 @@ int sayo_deb_control(const char *path, sayo_buf *out) {
             control_kind = !strcmp(name, "control.tar.gz") ? 1 : !strcmp(name, "control.tar") ? 2 : 3;
             control_offset = offset + 60; control_size = length;
         } else if (!strncmp(name, "data.tar", 8)) {
-            if (saw_data++) goto done;
+            if (strcmp(name, "data.tar") && strcmp(name, "data.tar.gz") && strcmp(name, "data.tar.xz") &&
+                strcmp(name, "data.tar.zst") && strcmp(name, "data.tar.lzma")) goto done;
+            if (saw_data++ || !length) goto done;
         }
         if (length + (length & 1) > total - offset - 60) goto done;
         offset += 60 + length + (length & 1);
