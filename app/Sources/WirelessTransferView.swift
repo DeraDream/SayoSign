@@ -89,7 +89,7 @@ struct WirelessTransferView: View {
                 }
                 Text(L("Enter this code in the browser. A new code is generated each time you start the service."))
                     .font(SayoType.caption).foregroundColor(Theme.textTertiary)
-                Text(L("IPA, DEB or DYLIB · Up to 4 GB per file"))
+                Text(L("IPA, DEB or DYLIB: up to 4 GB · .framework.zip: up to 512 MiB"))
                     .font(SayoType.captionStrong).foregroundColor(Theme.textSecondary)
             } else if !transfer.starting {
                 Text(L("Turn on wireless transfer to receive IPA or plugin files from your computer."))

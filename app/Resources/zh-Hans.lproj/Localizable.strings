@@ -829,3 +829,23 @@
 "Missing resource" = "资源缺失";
 "%d dependencies to review" = "%d 项依赖待检查";
 "Review this updated app individually before batch signing." = "请先单独检查此更新应用，再进行批量签名。";
+
+/* Plugin sets and wireless framework archives */
+"Plugin sets" = "插件组合";
+"Plugin set name" = "插件组合名称";
+"Save plugin set" = "保存插件组合";
+"Save selected plugins as a set" = "将所选插件保存为组合";
+"A set stores exact plugin files. Applying it replaces the current plugin selection." = "组合记录具体的插件文件；应用组合将替换当前插件选择。";
+"Swipe to delete a set. Plugin files are not deleted." = "左滑可删除组合，不会删除插件文件。";
+"%d plugins" = "%d 个插件";
+"Enter a name and select at least one plugin." = "请输入名称并至少选择一个插件。";
+"A plugin set cannot contain duplicate files or filenames." = "插件组合不能包含重复文件或同名文件。";
+"Invalid plugin set" = "无效插件组合";
+"Plugin set changed. Select it again." = "插件组合已改变，请重新选择。";
+"Plugin sets could not be read; the original file was preserved." = "无法读取插件组合，原始文件已保留。";
+"This plugin is protected by a plugin set, signing history or an active task." = "此插件被插件组合、签名历史或活动任务引用，无法删除。";
+"Plugin conflict" = "插件冲突";
+"Multiple versions selected" = "已选择多个版本";
+"Potentially missing; check app and runtime:" = "可能缺失，请检查应用和运行环境：";
+"Archive filename must match the contained framework." = "压缩包文件名必须与其中的 Framework 名称一致。";
+"IPA, DEB or DYLIB: up to 4 GB · .framework.zip: up to 512 MiB" = "IPA、DEB、DYLIB 最大 4 GB；.framework.zip 最大 512 MiB";

@@ -6,15 +6,26 @@ struct PluginInspection {
     var architectures: [String] = []
     var dependencies: [String] = []
 
-    static func dependencyHint(_ dependency: String, library: [URL]) -> String {
-        if dependency.hasPrefix("/System/Library/") || dependency.hasPrefix("/usr/lib/") { return L("System library") }
+    enum DependencyStatus: Equatable { case system, hook, inLibrary, unresolved }
+
+    static func dependencyStatus(_ dependency: String, library: [URL]) -> DependencyStatus {
+        if dependency.hasPrefix("/System/Library/") || dependency.hasPrefix("/usr/lib/") { return .system }
         let lower = dependency.lowercased()
-        if ["substrate", "ellekit", "libhooker", "substitute"].contains(where: lower.contains) { return L("Hook compatibility dependency") }
+        if ["substrate", "ellekit", "libhooker", "substitute"].contains(where: lower.contains) { return .hook }
         let name = URL(fileURLWithPath: dependency).lastPathComponent.lowercased()
         if library.contains(where: { file in
             file.lastPathComponent.lowercased() == name || file.deletingPathExtension().lastPathComponent.lowercased() == name
-        }) { return L("Found in plugin library; verify at runtime") }
-        return L("Not found in plugin library; may be supplied by the app or system")
+        }) { return .inLibrary }
+        return .unresolved
+    }
+
+    static func dependencyHint(_ dependency: String, library: [URL]) -> String {
+        switch dependencyStatus(dependency, library: library) {
+        case .system: return L("System library")
+        case .hook: return L("Hook compatibility dependency")
+        case .inLibrary: return L("Found in plugin library; verify at runtime")
+        case .unresolved: return L("Not found in plugin library; may be supplied by the app or system")
+        }
     }
 
     static func inspect(_ url: URL) throws -> Self {

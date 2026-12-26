@@ -49,7 +49,8 @@ struct SigningChecksView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("Done")) { dismiss() } } }
             .task {
                 let input = Input(app: app, root: root, certificate: certificate, target: target, device: device, minimumOS: minimumOS,
-                                  options: options, unauthorizedGroups: unauthorizedGroups, filename: filename, draft: draft, plugins: plugins)
+                                  options: options, unauthorizedGroups: unauthorizedGroups, filename: filename, draft: draft, plugins: plugins,
+                                  pluginMetadata: PluginMetadataStore.shared.values)
                 let checks = await Task.detached(priority: .userInitiated) { input.run() }.value
                 if !Task.isCancelled { results = checks }
             }
@@ -68,6 +69,7 @@ struct SigningChecksView: View {
         let filename: String?
         let draft: PackageDraft
         let plugins: [URL]
+        let pluginMetadata: [String: PluginMetadata]
 
         func run() -> [Check] {
             var rows = [Check("Filename", filename ?? L("Invalid IPA filename"), filename == nil ? .review : .passed)]
@@ -90,6 +92,15 @@ struct SigningChecksView: View {
                 for path in draft.resources.keys { _ = try PackageDraft.item(path, in: root) }
                 rows.append(Check("App", app.encrypted ? L("Encrypted") : app.name, app.encrypted ? .review : .passed))
             } catch { rows.append(Check("App", error.localizedDescription, .review)) }
+            var versions: [String: Set<String>] = [:]
+            for plugin in plugins {
+                if let item = pluginMetadata[SigningAssets.key(plugin)], let package = item.package, !package.isEmpty {
+                    versions[package, default: []].insert(item.version)
+                }
+            }
+            for package in versions.keys.sorted() where (versions[package]?.count ?? 0) > 1 {
+                rows.append(Check("Plugin conflict", package + " · " + L("Multiple versions selected"), .review))
+            }
             for plugin in plugins {
                 let name = plugin.lastPathComponent
                 guard FileManager.default.fileExists(atPath: plugin.path) else {
@@ -103,8 +114,18 @@ struct SigningChecksView: View {
                 do {
                     let inspection = try PluginInspection.inspect(plugin)
                     let compatible = inspection.architectures.contains("arm64") || inspection.architectures.contains("arm64e")
-                    let details = name + " · " + inspection.architectures.joined(separator: ", ") + " · " + LF("%d dependencies to review", inspection.dependencies.count)
-                    rows.append(Check("Plugin", details, compatible ? .pending : .review))
+                    let missing = inspection.dependencies.filter { dependency in
+                        guard PluginInspection.dependencyStatus(dependency, library: plugins) == .unresolved else { return false }
+                        let leaf = URL(fileURLWithPath: dependency).lastPathComponent
+                        guard !leaf.isEmpty, leaf != ".", leaf != ".." else { return true }
+                        let frameworks = root.appendingPathComponent("Frameworks", isDirectory: true)
+                        let direct = frameworks.appendingPathComponent(leaf)
+                        let nested = frameworks.appendingPathComponent(leaf + ".framework").appendingPathComponent(leaf)
+                        return !FileManager.default.fileExists(atPath: direct.path) && !FileManager.default.fileExists(atPath: nested.path)
+                    }
+                    var details = name + " · " + inspection.architectures.joined(separator: ", ") + " · " + LF("%d dependencies to review", inspection.dependencies.count)
+                    if !missing.isEmpty { details += "\n" + L("Potentially missing; check app and runtime:") + " " + missing.joined(separator: ", ") }
+                    rows.append(Check("Plugin", details, compatible && missing.isEmpty ? .pending : .review))
                 } catch { rows.append(Check("Plugin", name + " · " + error.localizedDescription, .review)) }
             }
             rows.append(Check("App Groups", unauthorizedGroups ? L("Remove unauthorized App Groups before signing.") : L("No unauthorized groups selected"),

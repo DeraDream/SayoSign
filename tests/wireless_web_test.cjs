@@ -103,11 +103,15 @@ function login(code) {
     await until(() => uploads === 3);
     await until(() => !window.eval('working'));
     assert.equal(records[0].name, 'tweak.deb');
+    window.enqueue([new window.File(['zip'], 'Widget.framework.zip')]);
+    await until(() => uploads === 4);
+    await until(() => !window.eval('working'));
+    assert.equal(records[0].name, 'Widget.framework.zip');
     authenticated = false;
     await window.refreshHistory();
     assert.equal(document.getElementById('uploader').hidden, true);
     assert.equal(document.getElementById('login').hidden, false);
-    assert.equal(uploads, 3);
+    assert.equal(uploads, 4);
     assert.ok(requests.length > 0);
     assert.deepEqual(errors, []);
     console.log('Wireless browser login, upload, import-result, retry, expiry and filename-safety checks PASS');

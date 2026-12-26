@@ -32,6 +32,7 @@ struct SigningStorageView: View {
 
     @EnvironmentObject private var state: AppState
     @ObservedObject private var store = SigningStore.shared
+    @ObservedObject private var pluginSets = PluginSetStore.shared
     @State private var items: [Item] = []
     @State private var selected = Set<URL>()
     @State private var loading = true
@@ -194,9 +195,9 @@ struct SigningStorageView: View {
             Item(category: .history, file: store.file($0.id), title: $0.name,
                  detail: ($0.originalID ?? "") + " " + $0.modified.formatted())
         }
-        let refs = store.references
+        let refs = store.references.union(pluginSets.references)
         rows += SigningAssets.files().map {
-            let used = store.unreadable || refs.contains(SigningAssets.key($0)) || !state.processing.isEmpty
+            let used = store.unreadable || pluginSets.unreadable || refs.contains(SigningAssets.key($0)) || !state.processing.isEmpty
             let group: Category = SigningAssets.isPlugin($0) ? .plugins : $0.pathExtension == "png" ? .icons : .permissions
             return Item(category: group, file: $0, title: $0.lastPathComponent,
                         detail: L(used ? "Protected resource" : "Unreferenced resource"), disabled: used)
@@ -237,7 +238,8 @@ struct SigningStorageView: View {
                     try store.remove(record.id)
                 case .plugins, .icons, .permissions:
                     let key = SigningAssets.key(file)
-                    guard state.processing.isEmpty, !store.unreadable, !store.references.contains(key),
+                    guard state.processing.isEmpty, !store.unreadable, !pluginSets.unreadable,
+                          !store.references.contains(key), !pluginSets.references.contains(key),
                           try SigningAssets.resolve(key).path == file.path else { skipped = true; continue }
                     try Paths.fm.removeItem(at: file)
                     let folder = file.deletingLastPathComponent()

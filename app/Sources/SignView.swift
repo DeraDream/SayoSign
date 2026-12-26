@@ -48,6 +48,9 @@ struct SignView: View {
     @ObservedObject private var store = SigningStore.shared
     @ObservedObject private var presetStore = SigningPresetStore.shared
     @ObservedObject private var pluginMetadata = PluginMetadataStore.shared
+    @ObservedObject private var pluginSets = PluginSetStore.shared
+    @State private var showPluginSetName = false
+    @State private var pluginSetName = ""
     @State private var showPresetName = false
     @State private var presetName = ""
     @State private var packing = SigningConfiguration()
@@ -200,6 +203,20 @@ struct SignView: View {
                             updateReviewPresented = false
                         })
                 }
+            }
+            .sheet(isPresented: $showPluginSetName) {
+                NavigationView {
+                    Form {
+                        TextField(L("Plugin set name"), text: $pluginSetName)
+                        Text(L("A set stores exact plugin files. Applying it replaces the current plugin selection."))
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    .navigationTitle(L("Save plugin set"))
+                    .navigationBarItems(leading: Button(L("Cancel")) { showPluginSetName = false }, trailing: Button(L("Save")) {
+                        do { try pluginSets.save(name: pluginSetName, files: tweaks); showPluginSetName = false }
+                        catch { notice = error.localizedDescription; showPluginSetName = false }
+                    })
+                }.navigationViewStyle(.stack)
             }
             .sheet(isPresented: $showPresetName) {
                 NavigationView {
@@ -742,6 +759,31 @@ struct SignView: View {
                     }
                     DividerSoft()
                 }
+                Menu {
+                    Button(L("Save selected plugins as a set")) { pluginSetName = ""; showPluginSetName = true }
+                        .disabled(tweaks.isEmpty)
+                    if pluginSets.unreadable { Text(L("Plugin sets could not be read; the original file was preserved.")) }
+                    ForEach(pluginSets.sets) { set in
+                        Menu(set.name) {
+                            Button(L("Apply")) {
+                                do { tweaks = try pluginSets.resolve(set) }
+                                catch { notice = error.localizedDescription }
+                            }
+                            Button(L("Delete"), role: .destructive) {
+                                do { try pluginSets.remove(set.id) }
+                                catch { notice = error.localizedDescription }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 11) {
+                        IconBadge(symbol: "square.stack.3d.up.fill", tint: Theme.mint, size: 32)
+                        Text(L("Plugin sets")).font(SayoType.bodyStrong).foregroundColor(Theme.textPrimary)
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundColor(Theme.textTertiary)
+                    }.padding(.vertical, 9)
+                }
+                DividerSoft()
                 Button { pick(.tweak) } label: {
                     HStack(spacing: 11) {
                         IconBadge(symbol: "plus", tint: Theme.coral, size: 32)

@@ -147,7 +147,9 @@ final class WirelessTransfer: ObservableObject {
                 defer { Self.removeUpload(file); imports[id] = nil }
                 var result = record
                 do {
-                    if SigningAssets.isPlugin(file) {
+                    if file.lastPathComponent.lowercased().hasSuffix(".framework.zip") {
+                        _ = try await Task.detached(priority: .utility) { try FrameworkArchiveImporter.importArchive(file) }.value
+                    } else if SigningAssets.isPlugin(file) {
                         _ = try await Task.detached(priority: .utility) { try SigningAssets.store(file) }.value
                     } else {
                         try await AppState.shared.importTransferredIPA(file, name: record.name)

@@ -76,6 +76,12 @@ struct WirelessRequest {
         return name
     }
 
+    static func frameworkArchiveFilename(_ encoded: String?) -> String? {
+        guard let name = safeFilename(encoded), name.lowercased().hasSuffix(".framework.zip"),
+              name.count > ".framework.zip".count else { return nil }
+        return name
+    }
+
     static func pluginFilename(_ encoded: String?) -> String? {
         guard let name = safeFilename(encoded), [".deb", ".dylib"].contains(where: { name.lowercased().hasSuffix($0) }) else { return nil }
         return name

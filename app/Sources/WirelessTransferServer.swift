@@ -198,8 +198,12 @@ final class WirelessTransferServer: @unchecked Sendable {
                 throw WirelessRequest.Failure(status: 409, message: "Another file is being uploaded or imported. Try again shortly.")
             }
             guard request.length > 0, let name = WirelessRequest.filename(request.headers["x-filename"])
-                    ?? WirelessRequest.pluginFilename(request.headers["x-filename"]) else {
-                throw WirelessRequest.Failure(status: 400, message: "Choose a non-empty IPA, DEB or DYLIB file.")
+                    ?? WirelessRequest.pluginFilename(request.headers["x-filename"])
+                    ?? WirelessRequest.frameworkArchiveFilename(request.headers["x-filename"]) else {
+                throw WirelessRequest.Failure(status: 400, message: "Choose an IPA, DEB, DYLIB or framework ZIP file.")
+            }
+            if name.lowercased().hasSuffix(".framework.zip"), UInt64(request.length) > FrameworkArchiveValidator.sizeLimit {
+                throw WirelessRequest.Failure(status: 413, message: "Framework archives are limited to 512 MiB.")
             }
             let free = (try FileManager.default.attributesOfFileSystem(forPath: NSTemporaryDirectory())[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
             guard free > request.length + 256 * 1024 * 1024 else {

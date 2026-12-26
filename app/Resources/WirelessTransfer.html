@@ -20,7 +20,7 @@
 <p id="authError" class="error" role="alert"></p>
 </section>
 <section id="uploader" hidden>
-<div id="drop" class="card drop"><h2 data-t="drop">Drop IPA or plugin files here</h2><p data-t="limit">IPA, DEB or DYLIB · Up to 4 GB each · One file at a time</p><button id="choose" data-t="choose">Choose files</button><input id="files" type="file" accept=".ipa,.deb,.dylib" multiple hidden></div>
+<div id="drop" class="card drop"><h2 data-t="drop">Drop IPA or plugin files here</h2><p data-t="limit">IPA, DEB, DYLIB or .framework.zip · One file at a time</p><button id="choose" data-t="choose">Choose files</button><input id="files" type="file" accept=".ipa,.deb,.dylib,.zip" multiple hidden></div>
 <p id="uploadError" class="error" role="alert"></p>
 <div class="card"><h2 data-t="catalog">Library</h2><p data-t="snapshot">The list refreshes while wireless transfer is running.</p><div id="catalog"></div></div>
 <div class="card"><h2 data-t="recent">Recent transfers</h2><p id="empty" data-t="empty">Received files will appear here.</p><div id="transfers" aria-live="polite"></div></div>
@@ -33,8 +33,8 @@
 const zh = navigator.language.toLowerCase().startsWith('zh');
 const en = {title:'Wireless transfer',connect:'Connect to your iPhone',codeHelp:'Enter the six-digit access code shown in SayoSign.',code:'Access code',connectButton:'Connect',drop:'Drop IPA or plugin files here',limit:'IPA, DEB or DYLIB · Up to 4 GB each · One file at a time',choose:'Choose files',recent:'Recent transfers',empty:'Received files will appear here.',foreground:'Keep SayoSign in the foreground on your iPhone until importing finishes.',privacy:'Local, unencrypted HTTP. Use trusted Wi-Fi. No files are sent to an external server.',queued:'Queued',uploading:'Uploading',importing:'Upload complete · Importing on iPhone…',imported:'Added to library',failed:'Transfer failed',offline:'Connection lost. Check that SayoSign is open and wireless transfer is on.',invalid:'Choose non-empty IPA, DEB or DYLIB files no larger than 4 GB.',max:'Queue at most 20 files at a time.',retry:'Retry',expired:'Session expired. Enter the access code again.',timeout:'Import is still pending. Check the result on your iPhone before retrying.'};
 const cn = {title:'无线传输',connect:'连接到你的 iPhone',codeHelp:'输入 SayoSign 页面显示的六位访问码。',code:'访问码',connectButton:'连接',drop:'将 IPA 或插件文件拖放到这里',limit:'支持 IPA、DEB、DYLIB · 单个文件最大 4 GB · 依次上传',choose:'选择文件',recent:'最近传输',empty:'接收的文件会显示在这里。',foreground:'请保持 iPhone 上的 SayoSign 在前台，直到文件导入完成。',privacy:'使用局域网明文 HTTP，请仅在可信 Wi-Fi 下使用。文件不会上传到外部服务器。',queued:'等待上传',uploading:'正在上传',importing:'上传完成 · 正在手机上导入…',imported:'已加入资料库',failed:'传输失败',offline:'连接中断，请确认 SayoSign 保持打开且无线传输已开启。',invalid:'请选择非空的 IPA、DEB 或 DYLIB 文件，单个文件不超过 4 GB。',max:'一次最多排队 20 个文件。',retry:'重试',expired:'会话已失效，请重新输入访问码。',timeout:'导入仍未完成，重试前请先在手机上确认结果。'};
-Object.assign(en,{catalog:'Library',snapshot:'The list refreshes while wireless transfer is running.',download:'Download signed IPA'});
-Object.assign(cn,{catalog:'资料库',snapshot:'无线传输运行时列表会自动刷新。',download:'下载已签名 IPA'});
+Object.assign(en,{catalog:'Library',snapshot:'The list refreshes while wireless transfer is running.',download:'Download signed IPA',limit:'IPA, DEB, DYLIB (up to 4 GB) or .framework.zip (up to 512 MiB) · One file at a time',invalid:'Choose a non-empty IPA, DEB, DYLIB, or .framework.zip within its size limit.'});
+Object.assign(cn,{catalog:'资料库',snapshot:'无线传输运行时列表会自动刷新。',download:'下载已签名 IPA',limit:'IPA、DEB、DYLIB（最大 4 GB）或 .framework.zip（最大 512 MiB）· 依次上传',invalid:'请选择非空的 IPA、DEB、DYLIB 或 .framework.zip，并确保未超过大小限制。'});
 const t = zh ? cn : en;
 document.documentElement.lang = zh ? 'zh-CN' : 'en';
 document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t[el.dataset.t]; });
@@ -157,7 +157,8 @@ function enqueue(files) {
   $('uploadError').textContent='';
   for(const file of files) {
     if(pending.length>=20) { $('uploadError').textContent=t.max; break; }
-    if(!/\.(ipa|deb|dylib)$/i.test(file.name) || file.size===0 || file.size>4294967296) { $('uploadError').textContent=t.invalid; continue; }
+    const framework=/\.framework\.zip$/i.test(file.name);
+    if((!/\.(ipa|deb|dylib)$/i.test(file.name) && !framework) || file.size===0 || file.size>(framework?536870912:4294967296)) { $('uploadError').textContent=t.invalid; continue; }
     pending.push({file,row:makeRow(file.name)});
   }
   processQueue();

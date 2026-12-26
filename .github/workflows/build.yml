@@ -89,6 +89,10 @@ jobs:
             swiftc app/Sources/WirelessHTTP.swift tests/WirelessHTTPTest.swift -o "$RUNNER_TEMP/wireless-http-test"
             "$RUNNER_TEMP/wireless-http-test"
           fi
+      - name: Test framework archive validation
+        run: |
+          swiftc app/Sources/FrameworkArchiveValidator.swift tests/FrameworkArchiveValidatorTest.swift -o "$RUNNER_TEMP/framework-archive-test"
+          "$RUNNER_TEMP/framework-archive-test"
       - name: Build the idevice bridge (Rust)
         run: |
           rustup target add aarch64-apple-ios

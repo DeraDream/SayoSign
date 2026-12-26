@@ -8,6 +8,7 @@ struct PluginLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var state: AppState
     @ObservedObject private var metadata = PluginMetadataStore.shared
+    @ObservedObject private var pluginSets = PluginSetStore.shared
     @State private var plugins: [URL] = []
     @State private var error: String?
     @State private var editing: URL?
@@ -45,6 +46,25 @@ struct PluginLibraryView: View {
                 if plugins.isEmpty {
                     Text(L("No saved plugins. Import a .dylib, .deb or .framework."))
                         .foregroundColor(.secondary)
+                }
+                if pluginSets.unreadable {
+                    Text(L("Plugin sets could not be read; the original file was preserved.")).foregroundColor(.orange)
+                } else if !pluginSets.sets.isEmpty {
+                    Section(header: Text(L("Plugin sets")), footer: Text(L("Swipe to delete a set. Plugin files are not deleted."))) {
+                        ForEach(pluginSets.sets) { set in
+                            HStack {
+                                Image(systemName: "square.stack.3d.up.fill")
+                                Text(set.name)
+                                Spacer()
+                                Text(LF("%d plugins", set.plugins.count)).foregroundColor(.secondary)
+                            }
+                        }.onDelete { offsets in
+                            let ids = offsets.map { pluginSets.sets[$0].id }
+                            for id in ids {
+                                do { try pluginSets.remove(id) } catch { self.error = error.localizedDescription; break }
+                            }
+                        }
+                    }
                 }
                 ForEach(groups, id: \.self) { group in
                     Section(header: Text(group.isEmpty ? L("Uncategorized") : group)) {
@@ -162,9 +182,11 @@ struct PluginLibraryView: View {
         do {
             let key = SigningAssets.key(file)
             let history = SigningStore.shared
-            guard state.processing.isEmpty, !history.unreadable, !history.references.contains(key),
+            let sets = PluginSetStore.shared
+            guard state.processing.isEmpty, !history.unreadable, !sets.unreadable,
+                  !history.references.contains(key), !sets.references.contains(key),
                   try SigningAssets.resolve(key).path == file.path else {
-                throw SayoError(L("This plugin is in use by signing history or an active task."))
+                throw SayoError(L("This plugin is protected by a plugin set, signing history or an active task."))
             }
             try FileManager.default.removeItem(at: file)
             if key.hasPrefix("SigningAssets/") {

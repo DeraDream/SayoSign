@@ -17,8 +17,10 @@ that address, not the access code.
 
 - Wi-Fi IPv4 (`en0`) only. No cellular, VPN listener, WebDAV, arbitrary filesystem browser,
   certificate export, or automatic signing/installation.
-- IPA, DEB and DYLIB, at most 4 GiB per file. The browser queues at most 20 pending files.
-  Framework directories cannot currently be transferred via the browser.
+- IPA, DEB and DYLIB, at most 4 GiB per file; the browser queues at most 20 pending files.
+  A single iOS framework can also be uploaded as `Name.framework.zip` (up to 512 MiB).
+  The ZIP must contain one matching top-level framework, with no symlinks, path traversal,
+  ZIP64 or ambiguous names. Expanded content is capped and validated before extraction.
 - Authenticated browsers can see imported app metadata and download allowlisted
   signed IPAs. The catalog is refreshed when the app library changes. No certificates,
   pairing records or arbitrary paths are exposed.
@@ -26,7 +28,7 @@ that address, not the access code.
 - Raw upload bytes stream in 64 KiB chunks to a generated staging directory.
   The decoded filename is validated as a single path component before use.
 - IPA import uses the existing unzip/library commit path, with strict metadata
-  validation; DEB and DYLIB files are copied to the plugin asset library. A successful HTTP upload means **importing**, not **imported**.
+  validation; DEB, DYLIB and validated framework archives are copied to the plugin asset library. A successful HTTP upload means **importing**, not **imported**.
   Browser polling only shows success after the library commit succeeds.
 - Keep SayoSign in the foreground. iOS background time is finite; no silent audio
   or claim of unlimited background execution is used. Wi-Fi/address changes and
