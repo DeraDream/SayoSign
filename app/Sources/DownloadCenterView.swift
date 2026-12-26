@@ -25,7 +25,7 @@ struct DownloadCenterView: View {
                             EmptyState(title: L("No downloads"), subtitle: L("Downloads will appear here."), symbol: "arrow.down.circle")
                         }
                         group(L("Active and queued"), manager.records.filter { $0.status != .completed && $0.status != .failed })
-                        ForEach(state.downloads.filter { $0.backgroundID == nil }) { DownloadCard(task: $0) }
+                        ForEach(DownloadPresentation.standalone(state.downloads)) { DownloadCard(task: $0) }
                         group(L("Failed"), manager.records.filter { $0.status == .failed })
                         group(L("Completed"), manager.records.filter { $0.status == .completed })
                         if manager.records.contains(where: { $0.status == .completed }) {
@@ -109,7 +109,7 @@ struct BackgroundDownloadRow: View {
     @State private var confirmRemove = false
 
     private var importTask: DownloadTask? {
-        state.downloads.first { $0.backgroundID == record.id }
+        DownloadPresentation.importTask(for: record.id, in: state.downloads)
     }
 
     var body: some View {

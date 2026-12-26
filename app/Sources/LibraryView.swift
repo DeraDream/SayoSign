@@ -157,7 +157,7 @@ struct LibraryView: View {
                 }.padding(12).sayoSurface()
             }
             ForEach(backgroundDownloads.records.filter { $0.status != .completed }) { BackgroundDownloadRow(record: $0) }
-            ForEach(state.downloads.filter { $0.backgroundID == nil }) { DownloadCard(task: $0) }
+            ForEach(DownloadPresentation.standalone(state.downloads)) { DownloadCard(task: $0) }
             if segment == 0 && imported.isEmpty && state.downloads.isEmpty && !backgroundDownloads.records.contains(where: { $0.status != .completed }) {
                 EmptyLibraryView(searching: !search.isEmpty) { beginImport() } secondary: { state.tab = 2 }
             } else if segment == 1 && signed.isEmpty && search.isEmpty {

@@ -218,6 +218,11 @@ enum SourceAction: String {
     }
 }
 
+enum DownloadPresentation {
+    static func standalone(_ tasks: [DownloadTask]) -> [DownloadTask] { tasks.filter { $0.backgroundID == nil } }
+    static func importTask(for id: UUID, in tasks: [DownloadTask]) -> DownloadTask? { tasks.first { $0.backgroundID == id } }
+}
+
 struct DownloadTask: Identifiable, Hashable {
     let id = UUID()
     let name: String

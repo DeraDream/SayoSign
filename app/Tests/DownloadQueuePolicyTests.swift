@@ -16,6 +16,18 @@ final class DownloadQueuePolicyTests: XCTestCase {
         XCTAssertEqual(DownloadQueuePolicy.ready(records, active: [], limit: 5, now: now.addingTimeInterval(31)), [a.id, b.id, c.id])
     }
 
+    func testImportRowsUseTaskIdentityNotDisplayName() {
+        let first = UUID(), second = UUID()
+        let importA = DownloadTask(name: "Same name", importing: true, progress: 0.3, backgroundID: first)
+        let importB = DownloadTask(name: "Same name", importing: true, progress: 0.8, backgroundID: second)
+        let manual = DownloadTask(name: "Same name", importing: true)
+        let tasks = [importA, manual, importB]
+        XCTAssertEqual(DownloadPresentation.standalone(tasks), [manual])
+        XCTAssertEqual(DownloadPresentation.importTask(for: first, in: tasks)?.progress, 0.3)
+        XCTAssertEqual(DownloadPresentation.importTask(for: second, in: tasks)?.progress, 0.8)
+        XCTAssertNil(DownloadPresentation.importTask(for: UUID(), in: tasks))
+    }
+
     func testTransientRetryIsBounded() {
         let transient = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
         XCTAssertEqual(DownloadQueuePolicy.retryDelay(error: transient, attempts: 0), 5)

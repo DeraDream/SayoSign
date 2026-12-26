@@ -1,11 +1,15 @@
 # Download center
 
 The Downloads root tab lists queued, active, paused, failed and completed items.
-The user can set the maximum number of simultaneous URLSession downloads (1–5),
-pause, resume, remove items and clear completed history. Transient network errors
-are retried up to three times with increasing delay; other errors require manual
-retry. Speed and remaining time are estimates and are unavailable when the server
-does not report a length or there is not enough recent progress.
+The settings button controls the maximum number of simultaneous URLSession downloads
+(1–5) and shows the system notification authorization state. Cancelling an active
+or failed task requires confirmation and removes any partial/staged file, not an
+already imported app. Removing or clearing completed records also leaves imported
+apps untouched. Transient network errors are retried up to three times with increasing
+delay, with a countdown and an option to retry now; other errors require manual retry.
+Speed and remaining time are estimates and are unavailable when the server does not
+report a length or there is not enough recent progress. A background task and its
+import stage share one row, linked by task ID rather than display name.
 
 Downloads use a background URLSession and save their manifest and any available
 resume data. Resume data can expire or be unavailable; in that case a retry may

@@ -508,6 +508,16 @@ final class SayoSignFeatureUITests: XCTestCase {
             XCTAssertTrue(sign.isEnabled, "Signing should be available when the profile and certificate are ready")
         }
         shot("fixture-sign-screen-ready")
+        let advanced = app.buttons["Advanced settings"].firstMatch
+        XCTAssertTrue(scrollTo(advanced), "Advanced settings should be reachable")
+        advanced.tap()
+        let choosePlugins = app.buttons["sign.selectPlugins"]
+        XCTAssertTrue(scrollTo(choosePlugins), "Plugin selector should be reachable")
+        choosePlugins.tap()
+        let search = app.textFields["pluginPicker.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 3))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(choosePlugins.waitForExistence(timeout: 3), "Cancelling the picker must return to signing")
 
         let close = app.buttons["Close"].firstMatch
         if close.exists { close.tap() } else { app.swipeDown() }
