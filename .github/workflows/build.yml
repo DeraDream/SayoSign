@@ -42,6 +42,7 @@ jobs:
           path: build/sayosign
 
   ios:
+    needs: core
     # Never assign pull-request code to a personal, persistent build machine.
     if: github.repository == 'DeraDream/SayoSign' && github.event_name != 'pull_request'
     runs-on: [self-hosted, macOS, ARM64, mac-mini]
@@ -109,8 +110,9 @@ jobs:
       - name: Compile iOS tests
         run: |
           set -o pipefail
+          # Keep testable products separate from the production app packaged below.
           xcodebuild -project SayoSign.xcodeproj -scheme SayoSign -configuration Release \
-            -jobs 2 -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath DerivedData \
+            -jobs 2 -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/SayoSign-TestDerivedData" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ENABLE_TESTABILITY=YES build-for-testing \
             2>&1 | tee xcode-tests.log | grep -E 'error:|BUILD|TEST' || true
           grep -q 'TEST BUILD SUCCEEDED' xcode-tests.log
