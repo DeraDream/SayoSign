@@ -108,6 +108,12 @@ final class AppState: ObservableObject {
         try JSONEncoder().encode(s).write(to: Paths.stateFile, options: .atomic)
     }
 
+    func markInstallTransferComplete(_ id: UUID) {
+        guard let index = signed.firstIndex(where: { $0.id == id }), signed[index].pendingInstall == true else { return }
+        signed[index].pendingInstall = nil
+        save()
+    }
+
     func show(_ message: String) {
         toast = message
         let m = message
@@ -259,6 +265,11 @@ final class AppState: ObservableObject {
                 }
             }
             if let existing, processing.contains(existing.id) { throw SayoError(L("File is in use")) }
+            if let existing {
+                let updated = SourceAction.resolve(local: existing.version, remote: app.version) == .update
+                    || (existing.version == app.version && existing.build != app.build)
+                app.updatePendingSigning = (updated || existing.updatePendingSigning == true) ? true : nil
+            }
             if repo != nil {
                 let store = SigningStore.shared
                 let record = store.history.first { $0.originalID?.caseInsensitiveCompare(app.bundleID) == .orderedSame }
@@ -730,7 +741,6 @@ final class AppState: ObservableObject {
 
     func performSign(app: LibraryApp, cert c: StoredCertificate, options: SayoCore.SignOptions, tweaks: [URL],
                      configuration: SigningConfiguration = SigningConfiguration(), draft: PackageDraft = PackageDraft(),
-                     confirmSigningRisk: (@MainActor (String) async -> Bool)? = nil,
                      onPacking: @escaping @MainActor (Int, PackingAnalysis?) -> Void = { _, _ in },
                      progress: @escaping @MainActor (Double, String) -> Void) async throws -> SignedApp {
         guard processing.insert(app.id).inserted else { throw SayoError(L("File is in use")) }
@@ -864,17 +874,6 @@ final class AppState: ObservableObject {
                     signedAppID = prefix + "." + host
                 } else { signedAppID = pd.appID }
                 let risk = SigningIdentityRisk(bundleID: host, applicationID: signedAppID, authorizedID: pd.appID)
-                let shared = staged.filter(\.sharesHostIdentity)
-                if risk.mismatches || !shared.isEmpty {
-                    var message = risk.message
-                    if !shared.isEmpty {
-                        message += "\n\n" + L("Safari extension compatibility: the following extensions use the host's fixed App ID with distinct Bundle IDs. Installation and identity-dependent capabilities are not guaranteed.")
-                        for item in shared { message += "\n\(item.finalID) → \(signedAppID)" }
-                    }
-                    guard let confirm = confirmSigningRisk, await confirm(message) else {
-                        throw SayoError(L("Signing cancelled. Identity compatibility requires explicit confirmation."))
-                    }
-                }
                 try SayoCore.signApp(app: appCopy, profile: profileData, identity: ident, options: o,
                                      preparedExtensions: staged, identityRiskConfirmed: risk.mismatches) { f, s in
                     Task { @MainActor in progress(f * 0.92, s) }
@@ -912,9 +911,13 @@ final class AppState: ObservableObject {
                                  tweaks: tweaks.map { $0.lastPathComponent }, viaAppleID: viaAppleID,
                                  container: container ? true : nil, build: build,
                                  minimumOS: info["MinimumOSVersion"] as? String, validUntil: validUntil,
-                                 requiresPairing: verified.requiresPairing, allowsDirectInstall: pd.allDevices || !pd.devices.isEmpty)
+                                 requiresPairing: verified.requiresPairing, allowsDirectInstall: pd.allDevices || !pd.devices.isEmpty,
+                                 pendingInstall: container ? nil : true)
             }.value
             signed.insert(result, at: 0)
+            if let index = library.firstIndex(where: { $0.id == app.id }), library[index].updatePendingSigning == true {
+                library[index].updatePendingSigning = nil
+            }
             save()
             if result.viaAppleID == true { AppState.remindBeforeExpiry(result) }
             return result

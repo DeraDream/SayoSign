@@ -176,6 +176,7 @@ struct Served {
     var completed = false
     var keepAliveReleased = false
     var cleanupID: UUID?
+    var signedAppID: UUID?
 }
 
 // Listener and background lifecycle run on main. Sessions and connections belong to queue.
@@ -542,6 +543,9 @@ final class InstallServer: @unchecked Sendable {
                     if error == nil, bytesSent == size, self.transfers[ObjectIdentifier(c)] != nil,
                        self.sessions[session.token]?.coverage.record(payload) == true {
                         self.sessions[session.token]?.completed = true
+                        if let id = session.signedAppID {
+                            Task { @MainActor in AppState.shared.markInstallTransferComplete(id) }
+                        }
                     }
                     let label = payload.length == payload.size ? "IPA sent" : "range sent"
                     log?.reason = error.map { "final send: \($0)" } ?? (bytesSent == size ? label : "short read")
@@ -727,6 +731,7 @@ enum Installer {
                 default: break
                 }
             }
+            state.markInstallTransferComplete(app.id)
             return true
         }
         let server = InstallServer.shared
@@ -753,7 +758,7 @@ enum Installer {
             throw error
         }
         let served = Served(ipa: ipa, bundleID: app.bundleID, version: app.manifestVersion, title: app.name,
-                            icon: iconData, token: token, trace: trace)
+                            icon: iconData, token: token, trace: trace, signedAppID: app.id)
         server.serve(served)
         var manifest = "\(server.httpsBase)/manifest.plist?t=\(token)"
         if let base = service {

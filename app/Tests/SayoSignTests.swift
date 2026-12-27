@@ -658,10 +658,14 @@ final class SelfUpdateKeepAliveTests: XCTestCase {
                                certificateName: "Test", signedAt: Date(), ipaFile: "Test.ipa", size: 1, tweaks: [])
         let old = try JSONDecoder().decode(SignedApp.self, from: JSONEncoder().encode(record))
         XCTAssertEqual(old.manifestVersion, "1.2")
+        XCTAssertNil(old.pendingInstall)
         var updated = old
         updated.build = "42"
+        updated.pendingInstall = true
         XCTAssertEqual(updated.manifestVersion, "42")
         XCTAssertEqual(updated.version, "1.2")
+        let restored = try JSONDecoder().decode(SignedApp.self, from: JSONEncoder().encode(updated))
+        XCTAssertEqual(restored.pendingInstall, true)
     }
 
     func testSelfUpdateReleasesOnlyItsOwnKeepAliveAndCanRetry() async throws {

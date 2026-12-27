@@ -121,6 +121,7 @@ private struct ScreenshotViewer: View {
             }
         }
         .preferredColorScheme(.dark)
+        .edgeSwipeDismiss(enabled: !zoomed) { dismiss() }
     }
 }
 

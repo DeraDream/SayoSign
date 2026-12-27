@@ -83,24 +83,14 @@ final class SayoSignUITests: XCTestCase {
         XCTAssertTrue(app.buttons["certificates.add"].waitForExistence(timeout: 3) || app.buttons["certificates.import"].exists)
         app.buttons["Close"].firstMatch.tap()
         openSetting("settings.tabs")
-        let hide = app.buttons["tabs.hide.4"]
+        let hide = app.buttons["tabs.hide.2"]
         XCTAssertTrue(hide.waitForExistence(timeout: 3))
         hide.tap()
-        XCTAssertTrue(app.buttons["tabs.show.4"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["tabs.show.2"].waitForExistence(timeout: 3))
         app.buttons["Restore defaults"].tap()
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["tab.4"].waitForExistence(timeout: 3))
-    }
-
-    func testDownloadSettingsCanOpenAndClose() {
-        tapTab(4, "download-center")
-        let settings = app.buttons["downloads.settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 3))
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["Download settings"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Status"].exists)
-        app.buttons["Done"].tap()
-        XCTAssertTrue(settings.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["tab.2"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["tab.4"].exists)
     }
 
     func testAddSourceSheetShowsRecommendationsWithoutOpeningKeyboard() {

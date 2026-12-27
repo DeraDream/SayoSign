@@ -9,7 +9,7 @@ struct FloatingTabBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var namespace
 
-    private let tabSymbols = ["square.stack.3d.up.fill", "puzzlepiece.extension.fill", "globe", "gearshape.fill", "arrow.down.circle.fill"]
+    private let tabSymbols = ["square.stack.3d.up.fill", "puzzlepiece.extension.fill", "globe", "gearshape.fill"]
 
     var body: some View {
         HStack(spacing: 2) {
@@ -90,7 +90,6 @@ struct FloatingTabBar: View {
         case 0: return L("Library")
         case 1: return L("Plugin library")
         case 2: return L("Sources")
-        case 4: return L("Downloads")
         default: return L("Settings")
         }
     }

@@ -67,12 +67,11 @@ struct SigningConfiguration: Codable, Equatable {
     }
 }
 
-/// Explicit profiles use their ID by default; only a user's explicit choice
-/// (including a restored choice) enables the side-by-side compatibility path.
+/// Prefer preserving the app identity, even when an explicit profile does not
+/// match. The signing screen still warns about an incompatible profile.
 enum SigningBundlePolicy {
     static func keepOriginal(original: String, pattern: String) -> Bool {
-        pattern == original || pattern == "*" ||
-            (pattern.hasSuffix(".*") && original.hasPrefix(pattern.dropLast()))
+        true
     }
 }
 

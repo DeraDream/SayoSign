@@ -28,10 +28,10 @@ struct SigningConfigurationTest {
             defaults.removePersistentDomain(forName: suite)
         }
         precondition(SigningBundlePolicy.keepOriginal(original: "dev.app", pattern: "dev.app"))
-        precondition(!SigningBundlePolicy.keepOriginal(original: "dev.app", pattern: "dev.other"))
+        precondition(SigningBundlePolicy.keepOriginal(original: "dev.app", pattern: "dev.other"))
         precondition(SigningBundlePolicy.keepOriginal(original: "dev.app", pattern: "*"))
         precondition(SigningBundlePolicy.keepOriginal(original: "dev.app", pattern: "dev.*"))
-        precondition(!SigningBundlePolicy.keepOriginal(original: "dev2.app", pattern: "dev.*"))
+        precondition(SigningBundlePolicy.keepOriginal(original: "dev2.app", pattern: "dev.*"))
         let risk = SigningIdentityRisk(bundleID: "dev.app", applicationID: "TEAM.dev.other", authorizedID: "TEAM.dev.other")
         precondition(risk.mismatches && risk.message.contains("dev.app") && risk.message.contains("TEAM.dev.other"))
         precondition(!SigningIdentityRisk(bundleID: "dev.app", applicationID: "OLDPREFIX.dev.app", authorizedID: "OLDPREFIX.*").mismatches)

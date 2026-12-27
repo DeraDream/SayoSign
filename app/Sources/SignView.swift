@@ -13,8 +13,6 @@ struct SignView: View {
     @State private var keepIDExplicit = false
     @State private var restoreFailure: String?
     @State private var permissionWarning: String?
-    @State private var riskMessage: String?
-    @State private var riskReply: CheckedContinuation<Bool, Never>?
     @State private var version = ""
     @State private var minIOS = ""
     @State private var iconURL: URL?
@@ -67,6 +65,7 @@ struct SignView: View {
     @State private var advanced = false
     @State private var reset: SigningSection?
     @State private var notice: String?
+    @State private var restoredSummary: String?
     @State private var updateReviewPresented = false
     @State private var updateDecisionRequired = false
     @State private var checksAfterUpdateReview = false
@@ -123,8 +122,8 @@ struct SignView: View {
                     .padding(.bottom, 20)
                 }
                 .disabled(exporting != nil)
-                .allowsHitTesting(!showSigningExperience)
-                .accessibilityHidden(showSigningExperience)
+                .allowsHitTesting(!showSigningExperience && restoredSummary == nil)
+                .accessibilityHidden(showSigningExperience || restoredSummary != nil)
 
                 if showSigningExperience {
                     SigningProgressView(
@@ -162,10 +161,15 @@ struct SignView: View {
                         failure.alert { Task { await install(failure.app) } }
                     }
                 }
+
+                if let summary = restoredSummary, notice == nil {
+                    restoredSettingsDialog(summary)
+                        .zIndex(40)
+                }
             }
             .navigationBarHidden(true)
             .safeAreaInset(edge: .bottom) {
-                if !showSigningExperience { bottomBar }
+                if !showSigningExperience { bottomBar.disabled(restoredSummary != nil).accessibilityHidden(restoredSummary != nil) }
             }
             .sheet(isPresented: $setup) { InstallSetupView().environmentObject(state) }
             .sheet(item: $shareItem) { item in ShareSheet(items: [item.url]) }
@@ -240,11 +244,6 @@ struct SignView: View {
             }
             .onAppear { initialize() }
             .onChange(of: cert?.profile.appID) { _ in updateDefaultBundleChoice() }
-            .onDisappear { answerRisk(false) }
-            .alert(L("Confirm signing identity risk"), isPresented: Binding(get: { riskMessage != nil }, set: { _ in })) {
-                Button(L("Cancel"), role: .cancel) { answerRisk(false) }
-                Button(L("Sign with compatibility mode"), role: .destructive) { answerRisk(true) }
-            } message: { Text(riskMessage ?? "") }
             .alert(L("Signing settings"), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
                 Button(L("OK")) { notice = nil }
             } message: { Text(notice ?? "") }
@@ -256,6 +255,47 @@ struct SignView: View {
         }
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(signing || exporting != nil)
+        .edgeSwipeDismiss(enabled: !signing && exporting == nil) {
+            if restoredSummary != nil { restoredSummary = nil }
+            else if signingError != nil { signingError = nil }
+            else { dismiss() }
+        }
+    }
+
+    private func restoredSettingsDialog(_ summary: String) -> some View {
+        ZStack {
+            Color.black.opacity(0.6).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
+                Text(L("Signing settings"))
+                    .font(SayoType.title3)
+                    .foregroundColor(Theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                ScrollView {
+                    Text(summary)
+                        .font(SayoType.body)
+                        .foregroundColor(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                .frame(maxHeight: 300)
+                Button(L("Confirm and install")) {
+                    restoredSummary = nil
+                    packing.install = true
+                    Task { await sign() }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(!canSign || exportOnly || inside)
+                .opacity(canSign && !exportOnly && !inside ? 1 : 0.5)
+                Button(L("Confirm")) { restoredSummary = nil }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
+            .padding(.horizontal, Theme.Space.screen)
+            .accessibilityElement(children: .contain)
+        }
     }
 
     private var preflight: some View {
@@ -990,12 +1030,7 @@ struct SignView: View {
         opts.container = inside
         do {
             let result = try await state.performSign(app: app, cert: c, options: opts, tweaks: tweaks, configuration: config, draft: package,
-                                                     confirmSigningRisk: { message in
-                await withCheckedContinuation { reply in
-                    riskMessage = message
-                    riskReply = reply
-                }
-            }, onPacking: { level, analysis in
+                                                     onPacking: { level, analysis in
                 self.report.packing(level: level, analysis: analysis)
             }) { f, s in
                 guard self.report.id == session, self.report.elapsed == nil, f >= self.progress else { return }
@@ -1138,12 +1173,6 @@ private extension SignView {
         keepOwnID = SigningBundlePolicy.keepOriginal(original: app.bundleID, pattern: c.profile.bundleID)
     }
 
-    func answerRisk(_ accepted: Bool) {
-        let reply = riskReply
-        riskReply = nil; riskMessage = nil
-        reply?.resume(returning: accepted)
-    }
-
     func apply(_ c: SigningConfiguration, restored: Bool = true, showNotice: Bool = true) {
         do {
             if let id = c.certificate {
@@ -1208,7 +1237,7 @@ private extension SignView {
                     L("Extra entitlements") + ": " + (perms?.lastPathComponent ?? L("None"))
                 ]
                 if profileChanged { summary.append(L("The saved profile has changed. Review the signing plan.")) }
-                notice = summary.joined(separator: "\n")
+                restoredSummary = summary.joined(separator: "\n")
             }
         } catch {
             restoreFailure = error.localizedDescription

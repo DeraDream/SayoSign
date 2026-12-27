@@ -47,6 +47,7 @@ struct WirelessTransferView: View {
             }
         }
         .navigationViewStyle(.stack)
+        .edgeSwipeDismiss(enabled: !confirmingStop, action: onClose)
     }
 
     private var serviceCard: some View {

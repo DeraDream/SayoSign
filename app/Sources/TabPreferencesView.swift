@@ -3,14 +3,13 @@ import SwiftUI
 struct TabPreferencesView: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.dismiss) private var dismiss
-    private let all = [0, 1, 2, 4, 3]
+    private let all = [0, 1, 2, 3]
 
     private func title(_ id: Int) -> String {
         switch id {
         case 0: return L("Library")
         case 1: return L("Plugin library")
         case 2: return L("Sources")
-        case 4: return L("Downloads")
         default: return L("Settings")
         }
     }

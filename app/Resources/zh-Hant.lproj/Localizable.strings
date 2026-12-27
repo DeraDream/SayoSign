@@ -505,7 +505,11 @@
 
 "Appearance and language" = "外觀與語言";
 "Signing and installation" = "簽署與安裝";
+"Update pending signing" = "更新待簽署";
+"Pending installation" = "待安裝";
 "Signing settings" = "簽署設定";
+"Confirm" = "確定";
+"Confirm and install" = "確認並安裝";
 "Basic information" = "基本資訊";
 "Advanced settings" = "進階設定";
 "Packaging and installation" = "打包與安裝";

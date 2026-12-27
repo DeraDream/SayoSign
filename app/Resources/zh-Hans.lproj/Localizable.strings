@@ -597,7 +597,11 @@
 "Apps, IPA files, settings and temporary files" = "应用、IPA 文件、签名配置与临时文件";
 "Basic information" = "基本信息";
 "Advanced settings" = "高级设置";
+"Update pending signing" = "更新待签名";
+"Pending installation" = "待安装";
 "Signing settings" = "签名配置";
+"Confirm" = "确定";
+"Confirm and install" = "确认并安装";
 "OK" = "好";
 "Reset this draft only?" = "仅重置本次编辑的设置？";
 "Build number" = "构建号";

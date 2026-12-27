@@ -271,7 +271,7 @@ struct LibraryView: View {
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("library.sign." + app.bundleID)
                 if let update, !state.downloads.contains(where: { $0.matches(update) }) {
-                    SourceDownloadButton(app: update).frame(maxWidth: 82).padding(.leading, 8)
+                    SourceDownloadButton(app: update).frame(maxWidth: 82, alignment: .trailing).padding(.leading, 8)
                 }
             case .signed(let app): installButton(app)
             }
@@ -355,6 +355,7 @@ private struct LibraryRowLabel: View {
             Text(versionText).font(SayoType.caption).minimumScaleFactor(0.8)
             if app.encrypted { Text(L("Encrypted")).foregroundColor(Theme.danger) }
             if app.updateSigningReview != nil { Text(L("Update ready · Review signing settings")).foregroundColor(Theme.coral) }
+            else if app.updatePendingSigning == true { Text(L("Update pending signing")).foregroundColor(Theme.coral) }
         }
     }
 
@@ -364,6 +365,7 @@ private struct LibraryRowLabel: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(versionText).font(SayoType.caption)
             Text(certificateText)
+            if app.pendingInstall == true { Text(L("Pending installation")).foregroundColor(Theme.coral) }
             expiryLabel(app)
         }
     }

@@ -28,6 +28,8 @@ struct LibraryApp: Codable, Identifiable, Hashable {
     var repoVersion: String? = nil
     /// Persisted across relaunch until the updated app has been signed.
     var updateSigningReview: UpdateSigningReview? = nil
+    /// An imported update has not yet been signed.
+    var updatePendingSigning: Bool? = nil
 
     func comparisonVersion(for source: UUID) -> String {
         repoID == source ? repoVersion ?? version : version
@@ -59,6 +61,8 @@ struct SignedApp: Codable, Identifiable, Hashable {
     var validUntil: Date? = nil
     var requiresPairing: Bool? = nil
     var allowsDirectInstall: Bool? = nil
+    /// Cleared after the OTA server has sent the complete IPA.
+    var pendingInstall: Bool? = nil
 
     var manifestVersion: String {
         if let build, !build.isEmpty { return build }
@@ -140,9 +144,9 @@ struct AppSettings: Codable, Equatable {
     /// Visible root tab IDs, in display order. Settings remains accessible.
     var tabOrder: [Int]?
     var visibleTabs: [Int] {
-        let raw = tabOrder ?? [0, 1, 2, 4, 3]
+        let raw = tabOrder ?? [0, 1, 2, 3]
         var seen = Set<Int>()
-        var result = raw.filter { (0...4).contains($0) && seen.insert($0).inserted }
+        var result = raw.filter { (0...3).contains($0) && seen.insert($0).inserted }
         if !seen.contains(3) { result.append(3) }
         return result
     }

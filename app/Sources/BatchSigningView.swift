@@ -13,8 +13,6 @@ struct BatchSigningView: View {
     @State private var current: UUID?
     @State private var progress: Double = 0
     @State private var stage = ""
-    @State private var riskMessage: String?
-    @State private var riskReply: CheckedContinuation<Bool, Never>?
 
     var body: some View {
         NavigationView {
@@ -56,20 +54,9 @@ struct BatchSigningView: View {
             }
             .navigationTitle(L("Batch signing"))
             .navigationBarItems(leading: Button(L("Close")) { dismiss() }.disabled(running))
-            .alert(L("Confirm signing identity risk"), isPresented: Binding(get: { riskMessage != nil }, set: { _ in })) {
-                Button(L("Cancel"), role: .cancel) { answer(false) }
-                Button(L("Sign with compatibility mode"), role: .destructive) { answer(true) }
-            } message: { Text(riskMessage ?? "") }
         }
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(running)
-        .onDisappear { answer(false) }
-    }
-
-    private func answer(_ accepted: Bool) {
-        let reply = riskReply
-        riskReply = nil; riskMessage = nil
-        reply?.resume(returning: accepted)
     }
 
     private func run() async {
@@ -96,9 +83,7 @@ struct BatchSigningView: View {
                 options.fileSharing = config.fileSharing
                 options.extensions = state.extensionOptions(mode: config.effectiveExtensionMode, selected: [:], certificate: certificate)
                 _ = try await state.performSign(app: app, cert: certificate, options: options, tweaks: [], configuration: config,
-                    confirmSigningRisk: { message in
-                        await withCheckedContinuation { reply in riskMessage = message; riskReply = reply }
-                    }, progress: { fraction, name in
+                    progress: { fraction, name in
                         guard current == app.id else { return }
                         progress = max(progress, fraction); stage = name
                     })

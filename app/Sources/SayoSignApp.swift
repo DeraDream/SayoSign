@@ -88,9 +88,6 @@ struct RootView: View {
                 SettingsView()
                     .floatingTabBarInset()
                     .tag(3)
-                DownloadCenterView()
-                    .floatingTabBarInset()
-                    .tag(4)
             }
             .hideSystemTabBar()
             .zIndex(0)
@@ -154,7 +151,7 @@ struct RootView: View {
         }
         .task { await state.refreshSources() }
         .onChange(of: state.tab) { tab in
-            if !state.settings.visibleTabs.contains(tab), (0...4).contains(tab) {
+            if !state.settings.visibleTabs.contains(tab), (0...3).contains(tab) {
                 var tabs = state.settings.visibleTabs
                 tabs.insert(tab, at: max(0, tabs.count - 1))
                 state.settings.tabOrder = tabs
