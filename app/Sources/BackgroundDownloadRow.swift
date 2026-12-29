@@ -4,6 +4,7 @@ struct BackgroundDownloadRow: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject private var manager = BackgroundDownloads.shared
     let record: BackgroundDownload
+    var inline = false
     @State private var confirmRemove = false
 
     private var importTask: DownloadTask? {
@@ -13,7 +14,8 @@ struct BackgroundDownloadRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(record.name).font(SayoType.bodyStrong).lineLimit(1)
+                Text(inline ? L(record.status.rawValue.capitalized) : record.name)
+                    .font(inline ? SayoType.captionStrong : SayoType.bodyStrong).lineLimit(1)
                 Spacer()
                 if manager.isPausing(record.id) {
                     ProgressView().frame(width: 44, height: 44).accessibilityLabel(L("Pausing"))
@@ -71,7 +73,8 @@ struct BackgroundDownloadRow: View {
                 Text(record.error ?? L(record.status.rawValue.capitalized)).font(.caption).foregroundColor(.secondary)
             }
         }
-        .padding(12).sayoSurface()
+        .padding(12)
+        .background(inline ? Color.clear : Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
         .confirmationDialog(L("Cancel this download?"), isPresented: $confirmRemove, titleVisibility: .visible) {
             Button(L("Cancel download"), role: .destructive) { manager.remove(record.id) }
         } message: { Text(L("The download record and any partial or downloaded file will be removed. Imported apps are not deleted.")) }

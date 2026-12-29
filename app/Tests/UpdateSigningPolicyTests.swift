@@ -25,7 +25,7 @@ final class UpdateSigningPolicyTests: XCTestCase {
         XCTAssertNil(UpdateSigningPolicy.review(existing: old, replacement: replacement, repository: true, historyMode: 1, record: nil))
     }
 
-    func testReuseDoesNotCarryOldVersionOrAutoInstall() {
+    func testReusePreservesExplicitSettingsForUpdatedApp() {
         var old = SigningConfiguration()
         old.name = "Custom name"; old.bundleID = "dev.example.custom"; old.version = "1.2"; old.build = "55"; old.minIOS = "14.0"
         old.plugins = ["Tweaks/example.dylib"]; old.entitlements = "SigningAssets/id/extra.plist"
@@ -39,12 +39,12 @@ final class UpdateSigningPolicyTests: XCTestCase {
         XCTAssertEqual(result.entitlements, old.entitlements)
         XCTAssertEqual(result.profileContent, old.profileContent)
         XCTAssertEqual(result.groups, old.groups)
-        XCTAssertEqual(result.version, "")
-        XCTAssertEqual(result.build, "")
-        XCTAssertEqual(result.minIOS, "")
+        XCTAssertEqual(result.version, old.version)
+        XCTAssertEqual(result.build, old.build)
+        XCTAssertEqual(result.minIOS, old.minIOS)
         XCTAssertNil(result.finalBundleID)
-        XCTAssertNil(result.extensionProfiles)
-        XCTAssertFalse(result.install)
+        XCTAssertEqual(result.extensionProfiles, old.extensionProfiles)
+        XCTAssertTrue(result.install)
         XCTAssertFalse(result.inside)
         XCTAssertEqual(old.version, "1.2", "The saved historical configuration must not be mutated")
     }

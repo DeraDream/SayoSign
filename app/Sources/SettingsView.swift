@@ -157,11 +157,6 @@ struct SettingsView: View {
                 LinearGradient(colors: [rose.opacity(0.03), rose.opacity(0.16)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                     .background(Theme.surface)
-                    .overlay(alignment: .trailing) {
-                        Bow().fill(rose.opacity(0.11))
-                            .frame(width: 148, height: 121).rotationEffect(.degrees(-14)).offset(y: 19)
-                            .accessibilityHidden(true)
-                    }
                     .clipShape(shape)
             }
             .overlay(shape.strokeBorder(rose.opacity(0.13), lineWidth: 0.8))

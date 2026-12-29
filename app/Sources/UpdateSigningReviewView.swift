@@ -23,7 +23,7 @@ struct UpdateSigningReviewView: View {
                         HStack { Text(L("Certificate")); Spacer(); Text(certificate?.nickname ?? L("Unavailable or not selected")) }
                         HStack { Text(L("Plugins")); Spacer(); Text(String(record.config.plugins.count)) }
                         HStack { Text(L("Extra entitlements")); Spacer(); Text(record.config.entitlements == nil ? L("None") : L("Included")) }
-                        Text(L("The new app version, build, minimum iOS and extension profiles are not copied. Automatic install and run-inside mode are disabled."))
+                        Text(L("Previous settings are restored. Run-inside mode is disabled. Profiles and permissions will be checked again."))
                             .font(.caption).foregroundColor(.secondary)
                     }
                     Section {

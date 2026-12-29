@@ -28,6 +28,13 @@ struct LibraryView: View {
         search.isEmpty || name.localizedCaseInsensitiveContains(search) || id.localizedCaseInsensitiveContains(search)
     }
 
+    private func downloadMatches(_ record: BackgroundDownload, app: LibraryApp) -> Bool {
+        guard record.status != .completed, !app.bundleID.isEmpty,
+              let bundleID = record.repo?.bundleID, !bundleID.isEmpty,
+              bundleID.caseInsensitiveCompare(app.bundleID) == .orderedSame else { return false }
+        return state.library.filter { $0.bundleID.caseInsensitiveCompare(bundleID) == .orderedSame }.count == 1
+    }
+
     var body: some View {
         NavigationView {
             ZStack {
@@ -156,7 +163,9 @@ struct LibraryView: View {
                     }.disabled(selectedBatch.isEmpty)
                 }.padding(12).sayoSurface()
             }
-            ForEach(backgroundDownloads.records.filter { $0.status != .completed }) { BackgroundDownloadRow(record: $0) }
+            ForEach(backgroundDownloads.records.filter { record in
+                record.status != .completed && !(segment == 0 && imported.contains { downloadMatches(record, app: $0) })
+            }) { BackgroundDownloadRow(record: $0) }
             ForEach(DownloadPresentation.standalone(state.downloads)) { DownloadCard(task: $0) }
             if segment == 0 && imported.isEmpty && state.downloads.isEmpty && !backgroundDownloads.records.contains(where: { $0.status != .completed }) {
                 EmptyLibraryView(searching: !search.isEmpty) { beginImport() } secondary: { state.tab = 2 }
@@ -181,6 +190,10 @@ struct LibraryView: View {
                                 }.buttonStyle(.plain)
                             } else {
                                 appRow(.imported(app), showID: counts[app.name] != 1, update: available[app.bundleID.lowercased()])
+                            }
+                            ForEach(backgroundDownloads.records.filter { downloadMatches($0, app: app) }) { record in
+                                BackgroundDownloadRow(record: record, inline: true)
+                                    .padding(.leading, 60)
                             }
                             if app.id != imported.last?.id { DividerSoft().padding(.leading, 72) }
                         }
@@ -263,15 +276,18 @@ struct LibraryView: View {
                     Haptics.light()
                     state.pendingSign = app
                 } label: {
-                    Text(L(app.updateSigningReview == nil ? "Sign" : "Review"))
+                    Text(L("Sign"))
                         .font(SayoType.captionStrong).foregroundColor(Theme.coral)
                         .padding(.horizontal, 14).padding(.vertical, 7).background(Theme.coral.opacity(0.1), in: Capsule())
                         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("library.sign." + app.bundleID)
-                if let update, !state.downloads.contains(where: { $0.matches(update) }) {
-                    SourceDownloadButton(app: update).frame(maxWidth: 82, alignment: .trailing).padding(.leading, 8)
+                if let update, !state.downloads.contains(where: { $0.matches(update) }),
+                   !backgroundDownloads.records.contains(where: { downloadMatches($0, app: app) }) {
+                    SourceDownloadButton(app: update)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.leading, 4)
                 }
             case .signed(let app): installButton(app)
             }

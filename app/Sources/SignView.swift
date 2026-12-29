@@ -20,6 +20,7 @@ struct SignView: View {
     @State private var tweaks: [URL] = []
     @State private var entitlements: URL?
     @State private var entitlementsContent: Data?
+    @State private var embeddedEntitlements: EmbeddedEntitlements.Suggestion?
     @State private var appGroups = AppGroupsModel(authorized: [])
     @State private var appGroupsManaged = false
     @State private var originalGroups: [String] = []
@@ -65,11 +66,7 @@ struct SignView: View {
     @State private var advanced = false
     @State private var reset: SigningSection?
     @State private var notice: String?
-    @State private var restoredSummary: String?
-    @State private var updateReviewPresented = false
-    @State private var updateDecisionRequired = false
-    @State private var checksAfterUpdateReview = false
-    @State private var returnAfterUpdateReview = false
+    @State private var showRestoredToast = false
     @State private var updateWarning: String?
 
     enum PickKind: Identifiable {
@@ -95,7 +92,7 @@ struct SignView: View {
     }
 
     private var canSign: Bool {
-        !signing && !updateDecisionRequired && exporting == nil && preview != nil && restoreFailure == nil && (exportOnly || (cert != nil && !app.encrypted && !appGroups.hasUnauthorized))
+        !signing && exporting == nil && preview != nil && restoreFailure == nil && (exportOnly || (cert != nil && !app.encrypted && !appGroups.hasUnauthorized))
     }
 
     private var showSigningExperience: Bool {
@@ -110,6 +107,9 @@ struct SignView: View {
                     VStack(spacing: 16) {
                         topBar
                         detailsSection
+                        if !exportOnly, entitlements == nil, let suggestion = embeddedEntitlements {
+                            embeddedEntitlementsCard(suggestion)
+                        }
                         packagingPanel
                         advancedPanel
                         if let warning = permissionWarning { BannerView(kind: .warning, text: warning) }
@@ -122,8 +122,20 @@ struct SignView: View {
                     .padding(.bottom, 20)
                 }
                 .disabled(exporting != nil)
-                .allowsHitTesting(!showSigningExperience && restoredSummary == nil)
-                .accessibilityHidden(showSigningExperience || restoredSummary != nil)
+                .allowsHitTesting(!showSigningExperience)
+                .accessibilityHidden(showSigningExperience)
+
+                if showRestoredToast && !showSigningExperience {
+                    VStack {
+                        ToastView(text: L("Signing settings restored"))
+                            .onTapGesture { showRestoredToast = false }
+                            .accessibilityAction(named: L("Dismiss")) { showRestoredToast = false }
+                        Spacer()
+                    }
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(40)
+                }
 
                 if showSigningExperience {
                     SigningProgressView(
@@ -162,14 +174,11 @@ struct SignView: View {
                     }
                 }
 
-                if let summary = restoredSummary, notice == nil {
-                    restoredSettingsDialog(summary)
-                        .zIndex(40)
-                }
             }
+            .animation(.spring(response: 0.45, dampingFraction: 0.82), value: showRestoredToast)
             .navigationBarHidden(true)
             .safeAreaInset(edge: .bottom) {
-                if !showSigningExperience { bottomBar.disabled(restoredSummary != nil).accessibilityHidden(restoredSummary != nil) }
+                if !showSigningExperience { bottomBar }
             }
             .sheet(isPresented: $setup) { InstallSetupView().environmentObject(state) }
             .sheet(item: $shareItem) { item in ShareSheet(items: [item.url]) }
@@ -178,37 +187,6 @@ struct SignView: View {
                 PackageEditor(page: page, app: state.appURL(app), draft: $package)
             }
             .sheet(isPresented: $checks) { preflight }
-            .sheet(isPresented: $updateReviewPresented, onDismiss: {
-                if returnAfterUpdateReview { returnAfterUpdateReview = false; dismiss() }
-                else if checksAfterUpdateReview { checksAfterUpdateReview = false; checks = true }
-            }) {
-                if let review = app.updateSigningReview {
-                    UpdateSigningReviewView(app: app, review: review, record: updateRecord,
-                        certificate: updateRecord?.config.certificate.flatMap { id in state.certificates.first { $0.id == id } },
-                        reuse: {
-                            guard let record = updateRecord else { return }
-                            let config = UpdateSigningPolicy.configuration(record.config)
-                            if let id = config.certificate, let saved = state.certificates.first(where: { $0.id == id }),
-                               let expected = config.profileContent, !saved.fromAppleID,
-                               (try? Data(contentsOf: saved.profileURL)) != expected {
-                                updateWarning = L("The saved profile has changed. Review the signing plan.")
-                            }
-                            apply(config, restored: true, showNotice: false)
-                            updateDecisionRequired = false
-                            checksAfterUpdateReview = restoreFailure == nil
-                            updateReviewPresented = false
-                        },
-                        fresh: {
-                            updateDecisionRequired = false
-                            checksAfterUpdateReview = true
-                            updateReviewPresented = false
-                        },
-                        cancel: {
-                            returnAfterUpdateReview = true
-                            updateReviewPresented = false
-                        })
-                }
-            }
             .sheet(isPresented: $showPluginPicker) {
                 PluginPickerView(files: savedPlugins, initial: tweaks) { chosen in tweaks = chosen }
             }
@@ -256,46 +234,34 @@ struct SignView: View {
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(signing || exporting != nil)
         .edgeSwipeDismiss(enabled: !signing && exporting == nil) {
-            if restoredSummary != nil { restoredSummary = nil }
-            else if signingError != nil { signingError = nil }
+            if signingError != nil { signingError = nil }
             else { dismiss() }
         }
     }
 
-    private func restoredSettingsDialog(_ summary: String) -> some View {
-        ZStack {
-            Color.black.opacity(0.6).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 16) {
-                Text(L("Signing settings"))
-                    .font(SayoType.title3)
-                    .foregroundColor(Theme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                ScrollView {
-                    Text(summary)
-                        .font(SayoType.body)
-                        .foregroundColor(Theme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }
-                .frame(maxHeight: 300)
-                Button(L("Confirm and install")) {
-                    restoredSummary = nil
-                    packing.install = true
-                    Task { await sign() }
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(!canSign || exportOnly || inside)
-                .opacity(canSign && !exportOnly && !inside ? 1 : 0.5)
-                Button(L("Confirm")) { restoredSummary = nil }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-            }
-            .padding(20)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.surface))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
-            .padding(.horizontal, Theme.Space.screen)
-            .accessibilityElement(children: .contain)
+    private func embeddedEntitlementsCard(_ suggestion: EmbeddedEntitlements.Suggestion) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L("These settings come from the IPA and require a compatible provisioning profile. Review them before applying."))
+                    .font(SayoType.caption).foregroundColor(Theme.textSecondary)
+                Text(suggestion.source).font(SayoType.caption).foregroundColor(Theme.textSecondary)
+                ScrollView([.horizontal, .vertical]) {
+                    Text(suggestion.display).font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 200)
+                Button(L("Use detected entitlements")) {
+                    do {
+                        entitlements = try SigningAssets.storeEntitlements(suggestion.data)
+                        entitlementsContent = suggestion.data
+                        advanced = true
+                    } catch { notice = error.localizedDescription }
+                }.buttonStyle(PrimaryButtonStyle())
+            }.padding(.top, 10)
+        } label: {
+            Label(L("Permissions found in IPA"), systemImage: "doc.text.magnifyingglass")
+                .font(SayoType.captionStrong)
         }
+        .padding(14).sayoSurface()
     }
 
     private var preflight: some View {
@@ -472,12 +438,6 @@ struct SignView: View {
 
     private var detailsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !exportOnly, let c = cert, !c.fromAppleID {
-                let final = ExtensionSigning.hostID(original: app.bundleID, requested: requestedBundle, profile: c.profile)
-                if final != app.bundleID {
-                    BannerView(kind: .warning, text: "\(app.bundleID) → \(final)\n" + L("Changing the Bundle ID can affect updates, existing app data and identity-dependent capabilities."))
-                }
-            }
             if let fb = explicitBundle, keepOwnID, requestedBundle != fb {
                 Button { withAnimation { advanced = true } } label: {
                     Label(LF("This profile only allows %@.", fb) + " · " + L("Advanced settings"), systemImage: "exclamationmark.triangle.fill")
@@ -494,6 +454,14 @@ struct SignView: View {
                 SayoLabeledField(title: L("Bundle ID"), text: forcedBundle.map { Binding.constant($0) } ?? $bundleID, placeholder: app.bundleID, mono: true)
                     .disabled(forcedBundle != nil)
                     .opacity(forcedBundle != nil ? 0.55 : 1)
+                if !exportOnly, let c = cert, !c.fromAppleID,
+                   ExtensionSigning.hostID(original: app.bundleID, requested: requestedBundle, profile: c.profile) != app.bundleID {
+                    Text(L("Changing the Bundle ID can affect updates, existing app data and identity-dependent capabilities."))
+                        .font(SayoType.caption)
+                        .foregroundColor(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 8)
+                }
                 DividerSoft()
                 SayoLabeledField(title: L("Version"), text: $version, placeholder: app.version)
             }
@@ -994,7 +962,7 @@ struct SignView: View {
     }
 
     func sign() async {
-        guard !signing, !updateDecisionRequired, !exportOnly, exporting == nil, restoreFailure == nil else { return }
+        guard !signing, !exportOnly, exporting == nil, restoreFailure == nil else { return }
         let config = snapshot
         guard preview != nil else { notice = L("Invalid IPA filename"); return }
         guard let c = cert else { error = L("Choose a certificate"); return }
@@ -1129,14 +1097,30 @@ private extension SignView {
         savedPlugins = savedTweaks()
         apply(defaults, restored: false)
         if app.updateSigningReview != nil {
-            updateDecisionRequired = true
-            updateReviewPresented = true
-        } else if store.historyMode == 1, let last = history.first { apply(last.config) }
+            if let record = updateRecord {
+                apply(UpdateSigningPolicy.configuration(record.config))
+                if restoreFailure == nil { notifyRestored() }
+            } else {
+                updateWarning = L("The previous signing settings are unavailable or recording is disabled. You can continue with defaults.")
+            }
+        } else if store.historyMode == 1, let last = history.first {
+            apply(last.config)
+            if restoreFailure == nil { notifyRestored() }
+        }
         do {
-            if try SayoCore.originalEntitlements(app: state.appURL(app)) == nil {
-                permissionWarning = L("No original entitlements were found. Provide extra entitlements for capabilities such as Associated Domains; domains will not be guessed.")
+            let root = state.appURL(app)
+            if try SayoCore.originalEntitlements(app: root) == nil {
+                embeddedEntitlements = EmbeddedEntitlements.suggestion(in: root)
             }
         } catch { permissionWarning = error.localizedDescription }
+    }
+
+    private func notifyRestored() {
+        showRestoredToast = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            showRestoredToast = false
+        }
     }
 
     func selectPlugin(_ url: URL) {
@@ -1147,6 +1131,7 @@ private extension SignView {
     func resetDraft(_ choice: SigningSection) {
         switch choice {
         case .all:
+            updateWarning = nil
             package = PackageDraft(); exportOnly = false
             certID = nil
             apply(defaults, restored: false)
@@ -1173,7 +1158,7 @@ private extension SignView {
         keepOwnID = SigningBundlePolicy.keepOriginal(original: app.bundleID, pattern: c.profile.bundleID)
     }
 
-    func apply(_ c: SigningConfiguration, restored: Bool = true, showNotice: Bool = true) {
+    func apply(_ c: SigningConfiguration, restored: Bool = true) {
         do {
             if let id = c.certificate {
                 guard let saved = state.certificates.first(where: { $0.id == id }),
@@ -1226,18 +1211,8 @@ private extension SignView {
             }
             restoreFailure = nil
             error = nil
-            if restored && showNotice {
-                let final = cert.map { ExtensionSigning.hostID(original: app.bundleID, requested: requestedBundle, profile: $0.profile) } ?? app.bundleID
-                var summary = [
-                    L("Restored signing settings. All permissions and profile authorizations will be checked again."),
-                    "\(app.bundleID) → \(final)",
-                    cert?.nickname ?? L("Choose a certificate"),
-                    L("Profile") + ": " + (cert?.profile.name ?? L("None")),
-                    L("Keep the app's own bundle ID") + ": " + (keepOwnID ? "✓" : "—"),
-                    L("Extra entitlements") + ": " + (perms?.lastPathComponent ?? L("None"))
-                ]
-                if profileChanged { summary.append(L("The saved profile has changed. Review the signing plan.")) }
-                restoredSummary = summary.joined(separator: "\n")
+            if restored && profileChanged {
+                updateWarning = L("The saved profile has changed. Review the signing plan.")
             }
         } catch {
             restoreFailure = error.localizedDescription

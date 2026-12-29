@@ -270,7 +270,10 @@ struct AppIconView: View {
     var placeholder: some View {
         ZStack {
             Theme.inkGradient
-            Bow().fill(Color.white.opacity(0.94)).padding(size * 0.23)
+            Image(systemName: "app.dashed")
+                .font(.system(size: size * 0.48, weight: .medium))
+                .foregroundColor(.white.opacity(0.85))
+                .accessibilityHidden(true)
         }
     }
 }

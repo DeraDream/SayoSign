@@ -1,32 +1,23 @@
-# Reviewing signing settings after an update
+# Signing settings after an update
 
 When a repository download replaces an imported app with the same bundle ID and a
-strictly newer numeric version, SayoSign checks whether that original app has a
-saved signing history record. If history recording is disabled or no record is
-available, no reuse prompt is created. First imports, same-version replacements,
-downgrades, uncomparable versions and file imports are not treated as updates.
+strictly newer numeric version, SayoSign records the matching signing history if
+history recording is enabled. First imports, same-version replacements, downgrades,
+uncomparable versions and file imports are not treated as repository updates.
 
-The pending review is persisted with the new library item. It is not an instruction
-to sign or install. The user opens **Review** from the library and explicitly chooses
-previous settings or defaults; cancelling returns to the library. Batch signing skips
-apps with pending update reviews. A successful individual signing clears the marker;
-if signing fails, the marker remains. Deleting the old signed app never causes a
-newly imported app to be silently selected as its original.
+Opening the updated app's signing screen restores the saved configuration and shows
+a toast. It does not automatically open preflight or start signing. The user can
+inspect or reset the settings and open preflight manually. Batch signing skips apps
+with a pending update marker; successful individual signing clears the marker.
 
-When the user chooses previous settings, the old version, build, minimum iOS,
-extension-specific profile selections and final Bundle ID snapshot are cleared.
-Automatic installation and inside-app execution are switched off. The app identity,
-certificate choice, plugins, extra entitlements and selected App Groups are reused
-only through the existing validation path. The saved entitlements content snapshot
-is checked, changed profiles are flagged, and groups are rechecked against the
-current authorization. The signing engine validates the actual certificate and
-profile, extension plan, final identity, and any explicit identity-risk confirmation
-again. Apple ID profiles can only be validated fully during signing.
+Explicit version, build, minimum iOS, extension profile selections and the
+install-after-signing preference are retained. Empty overrides continue to use the new
+IPA's metadata. Run-inside mode is disabled and the previous final Bundle ID
+snapshot is discarded. If install-after-signing was enabled, installation is
+requested after a successful user-initiated signing.
 
-After the choice, read-only preflight checks open automatically. Plugin checks
-report file presence and, where supported, architecture and declared dependency
-counts; they do not guarantee runtime compatibility. For supported DEB control
-archives, preflight reads declared package metadata and dependencies without extracting
-files; embedded DEB binaries and actual runtime availability are not verified. The
-user can inspect and change options before starting signing.
-No app is automatically signed or installed.
+Saved resources and entitlements content are checked on restore; changed main
+profiles are flagged, and App Groups are rechecked. The signing engine validates
+certificate, profiles, extension plan, entitlements and identity again. Apple ID
+profiles can only be fully validated during signing. Preflight is available to
+inspect the new package but does not guarantee runtime compatibility.

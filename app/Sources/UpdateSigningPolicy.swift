@@ -13,16 +13,11 @@ enum UpdateSigningPolicy {
         return UpdateSigningReview(previousVersion: existing.version, historyID: record.id)
     }
 
-    /// Carry the user's intent, not metadata or authorizations tied to the old IPA.
-    /// All remaining identity, certificate and entitlement checks still run.
+    /// Restore explicit settings for the update; all authorization checks still run.
+    /// The previous output identity is informational, not an input to signing.
     static func configuration(_ original: SigningConfiguration) -> SigningConfiguration {
         var result = original
-        result.version = ""
-        result.build = ""
-        result.minIOS = ""
         result.finalBundleID = nil
-        result.extensionProfiles = nil
-        result.install = false
         result.inside = false
         return result
     }

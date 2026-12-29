@@ -201,6 +201,19 @@ enum SigningAssets {
         }
     }
 
+    static func storeEntitlements(_ data: Data) throws -> URL {
+        let folder = root.appendingPathComponent(UUID().uuidString)
+        try Paths.fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        let dest = folder.appendingPathComponent("entitlements.plist")
+        do {
+            try data.write(to: dest, options: .atomic)
+            return try resolve(key(dest))
+        } catch {
+            try? Paths.fm.removeItem(at: folder)
+            throw error
+        }
+    }
+
     static func files() -> [URL] {
         func list(_ dir: URL) -> [URL] {
             (try? Paths.fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isSymbolicLinkKey], options: .skipsHiddenFiles))?
